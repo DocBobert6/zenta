@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
@@ -44,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import app.zenta.HeartState
 import app.zenta.ItemKind
 import app.zenta.Library
 import app.zenta.LyricsResult
+import app.zenta.SignInLogic
 import app.zenta.SyncLogic
 import app.zenta.account.AccountSync
 import app.zenta.PlayerLogic
@@ -95,6 +99,7 @@ fun ZentaApp() {
     var npPanel by remember { mutableStateOf("lyrics") }
     var lyrics by remember { mutableStateOf<LyricsResult?>(null) }
     var signInOpen by remember { mutableStateOf(false) }
+    var signInCookieFirst by remember { mutableStateOf(false) }
     val account by AccountSync.state.collectAsState()
     var artworkAccent by remember { mutableStateOf<Color?>(null) }
     val hearts = tracks.map { library.hearts[it.videoId] ?: HeartState.Neutral }
@@ -334,7 +339,14 @@ fun ZentaApp() {
                             account = account,
                             onAccentMode = { setAccentMode(it) },
                             onOpenDiagnostics = { diagnosticsOpen = true },
-                            onSignIn = { signInOpen = true },
+                            onSignIn = {
+                                signInCookieFirst = false
+                                signInOpen = true
+                            },
+                            onCookieImport = {
+                                signInCookieFirst = true
+                                signInOpen = true
+                            },
                             onSignOut = { AccountSync.signOut() },
                             onSyncNow = { AccountSync.syncNow() },
                         )
@@ -343,56 +355,11 @@ fun ZentaApp() {
             }
         }
 
-        // Top bar: wordmark and accent state, over a fading scrim.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black, Color.Transparent),
-                    ),
-                )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Wordmark dot: adaptive accent in adaptive mode,
-            // signature magenta in signature mode (accent is
-            // magenta there by definition).
-            Box(
-                Modifier
-                    .size(13.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-            )
-            Spacer(Modifier.width(9.dp))
-            Text(
-                "zenta",
-                color = ZentaTokens.Ink,
-                fontFamily = Selawik,
-                fontWeight = FontWeight.Normal,
-                fontSize = 19.sp,
-            )
-            Spacer(Modifier.weight(1f))
-            ClockBattery(accent)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "accent · $accentMode",
-                color = ZentaTokens.Dim,
-                fontFamily = Selawik,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                letterSpacing = 0.3.sp,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0x9E121214))
-                    .clickable {
-                        setAccentMode(
-                            if (accentMode == "adaptive") "signature" else "adaptive",
-                        )
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
+        // Top bar: wordmark, clock and battery over a fading
+        // scrim, clear of the camera cutout. No accent button
+        // here (Robert, alpha.6): accent choice lives in the
+        // people pivot, under "accent".
+        ZentaTopBar(accent = accent)
 
         // Detail pages sit under the mini-player and now-playing
         // layer: playing from an artist, album or playlist page
@@ -477,7 +444,11 @@ fun ZentaApp() {
         }
 
         if (signInOpen) {
-            SignInOverlay(accent = accent, onClose = { signInOpen = false })
+            SignInOverlay(
+                accent = accent,
+                startWithCookieImport = signInCookieFirst,
+                onClose = { signInOpen = false },
+            )
         }
 
         if (diagnosticsOpen) {
@@ -488,5 +459,68 @@ fun ZentaApp() {
                 onRetry = { PlaybackEngine.retryCurrent() },
             )
         }
+    }
+}
+
+/**
+ * Wordmark, clock and battery, relocated clear of the camera
+ * cutout (Robert, alpha.6: they sat behind the notch). Top
+ * padding comes from the taller of the cutout and status-bar
+ * insets, so the row starts below the cutout in immersive;
+ * horizontal padding respects the cutout's side insets too.
+ * Clock and battery are Selawik, as the rest of the shell.
+ */
+@Composable
+private fun ZentaTopBar(accent: Color) {
+    val density = LocalDensity.current
+    val cutout = WindowInsets.displayCutout
+    val statusBar = WindowInsets.statusBars
+    val topPadding = with(density) {
+        SignInLogic.topBarTopPaddingDp(
+            cutoutTopDp = cutout.getTop(density).toDp().value.toInt(),
+            statusBarTopDp = statusBar.getTop(density).toDp().value.toInt(),
+        ).dp
+    }
+    val startPadding = with(density) {
+        maxOf(18, cutout.getLeft(density).toDp().value.toInt() + 6).dp
+    }
+    val endPadding = with(density) {
+        maxOf(18, cutout.getRight(density).toDp().value.toInt() + 6).dp
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black, Color.Transparent),
+                ),
+            )
+            .padding(
+                start = startPadding,
+                end = endPadding,
+                top = topPadding,
+                bottom = 12.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Wordmark dot: adaptive accent in adaptive mode,
+        // signature magenta in signature mode (accent is
+        // magenta there by definition).
+        Box(
+            Modifier
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            "zenta",
+            color = ZentaTokens.Ink,
+            fontFamily = Selawik,
+            fontWeight = FontWeight.Normal,
+            fontSize = 19.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        ClockBattery(accent)
     }
 }

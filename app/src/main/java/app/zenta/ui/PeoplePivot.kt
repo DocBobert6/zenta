@@ -47,6 +47,7 @@ fun PeoplePivot(
     onAccentMode: (String) -> Unit,
     onOpenDiagnostics: () -> Unit,
     onSignIn: () -> Unit,
+    onCookieImport: () -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
@@ -102,7 +103,14 @@ fun PeoplePivot(
                 lineHeight = 20.sp,
             )
             SectionLabel("account")
-            AccountSection(accent, account, onSignIn, onSignOut, onSyncNow)
+            AccountSection(
+                accent,
+                account,
+                onSignIn,
+                onCookieImport,
+                onSignOut,
+                onSyncNow,
+            )
             SectionLabel("playback")
             DiagnosticsEntryRow(accent, onOpenDiagnostics)
             Spacer(Modifier.height(150.dp))
@@ -248,6 +256,7 @@ private fun AccountSection(
     accent: Color,
     account: app.zenta.account.AccountState,
     onSignIn: () -> Unit,
+    onCookieImport: () -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
@@ -264,6 +273,12 @@ private fun AccountSection(
         )
         Spacer(Modifier.height(14.dp))
         AccountPill("sign in with google", accent, filled = true) { onSignIn() }
+        Spacer(Modifier.height(10.dp))
+        AccountPill(
+            "paste a session cookie instead (advanced)",
+            accent,
+            filled = false,
+        ) { onCookieImport() }
         Spacer(Modifier.height(10.dp))
         Text(
             "zenta is an unofficial client. using it may violate " +

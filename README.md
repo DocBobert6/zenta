@@ -7,7 +7,8 @@ that follows the artwork with signature magenta as identity.
 
 ## Status
 
-0.1.0-alpha.6 is the account and collection build. Google sign-in
+0.1.0-alpha.7 is a sign-in fix build on the account and
+collection build. Google sign-in
 lives in the people pivot: a WebView on the real
 accounts.google.com page, where the user types their own
 credentials into Google's page — Zenta never sees them. The
@@ -15,7 +16,12 @@ session cookie bundle is encrypted at rest with AES-GCM under an
 Android Keystore key, attached to YouTube requests by InnerTubeX,
 never logged or shown in diagnostics, and wiped on sign-out along
 with the synced library snapshot. Anonymous mode remains
-first-class: the app is fully usable signed out.
+first-class: the app is fully usable signed out. If Google
+refuses the WebView, an advanced fallback in the people pivot
+accepts a pasted YouTube Music session cookie (validated for
+SAPISID auth, masked on entry, stored through the same
+encrypted path, never shown again). The top bar sits clear of
+the camera cutout, and accent choice lives in the people pivot.
 
 Library sync is read-only in this build. Liked songs, library
 artists, liked albums, liked playlists and uploaded songs sync
