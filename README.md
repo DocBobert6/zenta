@@ -7,7 +7,7 @@ that follows the artwork with signature magenta as identity.
 
 ## Status
 
-0.1.0-alpha.4 is the discover build. Zenta ships with no music of its
+0.1.0-alpha.5 is a fix build for the alpha.4 discover build. Zenta ships with no music of its
 own: the alpha.3 seed tracks are gone, and every song, artist, album
 and playlist comes from the user's own search. Discover searches
 YouTube Music anonymously with debounced suggestions and grouped

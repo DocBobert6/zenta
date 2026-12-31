@@ -42,4 +42,16 @@ class PlayerLogicTest {
         )
         assertEquals(artworkAccent, PlayerLogic.accentFor("adaptive", artworkAccent))
     }
+
+    @Test
+    fun miniPlayerShowsAsSoonAsTrackExists() {
+        // Before the first play there is nothing to show.
+        assertFalse(PlayerLogic.miniPlayerVisible(hasTrack = false, nowPlayingOpen = false))
+        assertFalse(PlayerLogic.miniPlayerVisible(hasTrack = false, nowPlayingOpen = true))
+        // Playback started from search, a detail page or a pivot:
+        // the mini-player is present immediately.
+        assertTrue(PlayerLogic.miniPlayerVisible(hasTrack = true, nowPlayingOpen = false))
+        // The now-playing layer replaces it while open.
+        assertFalse(PlayerLogic.miniPlayerVisible(hasTrack = true, nowPlayingOpen = true))
+    }
 }

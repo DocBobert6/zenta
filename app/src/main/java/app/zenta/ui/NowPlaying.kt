@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -180,26 +181,40 @@ private fun NpArtHeader(track: Track, onClose: () -> Unit, modifier: Modifier) {
                     ),
                 ),
         )
+        // Minimise control. The mockup circle relied on backdrop
+        // blur and a soft shadow to read over artwork; without
+        // blur the translucent fill washed out on bright covers,
+        // so the fill is deeper, the rim brighter, the chevron a
+        // bold drawn stroke, and the target a full 52dp.
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(16.dp)
-                .size(46.dp)
+                .size(52.dp)
+                .shadow(14.dp, CircleShape)
                 .clip(CircleShape)
-                .background(Color(0x6B0C0C0E))
-                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                .background(Color(0xC70C0C0E))
+                .border(1.5.dp, Color.White.copy(alpha = 0.38f), CircleShape)
                 .clickable { onClose() }
                 .semantics { contentDescription = "Close now playing" },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "⌄",
-                color = ZentaTokens.Ink,
-                fontFamily = Selawik,
-                fontWeight = FontWeight.Light,
-                fontSize = 26.sp,
-            )
+            Canvas(Modifier.size(24.dp)) {
+                val w = size.width
+                val h = size.height
+                val stroke = Stroke(
+                    width = w * 0.16f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val path = Path().apply {
+                    moveTo(w * 0.16f, h * 0.34f)
+                    lineTo(w * 0.50f, h * 0.68f)
+                    lineTo(w * 0.84f, h * 0.34f)
+                }
+                drawPath(path, Color.White, style = stroke)
+            }
         }
     }
 }
@@ -222,16 +237,24 @@ private fun DriftingArtist(artist: String, widthDp: Float) {
         fontFamily = Selawik,
         fontWeight = FontWeight.Light,
         fontSize = 104.sp,
-        lineHeight = 104.sp,
+        // Taller than the type size: a line height equal to the
+        // font size trims Selawik ascenders in Compose.
+        lineHeight = 122.sp,
         letterSpacing = (-4).sp,
         maxLines = 1,
         softWrap = false,
         style = androidx.compose.ui.text.TextStyle(
             shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 26f),
         ),
-        modifier = Modifier.offset {
-            IntOffset((widthDp * fraction * density).roundToInt(), (widthDp * 0.10f * density).roundToInt())
-        },
+        // Clear of the status bar, then the mockup drop into the
+        // artwork. The old width-based offset parked the glyph
+        // tops under the status area, clipping them.
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(top = 34.dp)
+            .offset {
+                IntOffset((widthDp * fraction * density).roundToInt(), 0)
+            },
     )
 }
 

@@ -43,4 +43,10 @@ object PlayerLogic {
     fun previousRestarts(elapsedSeconds: Float): Boolean = elapsedSeconds > 4f
 
     fun previousIndex(current: Int, size: Int): Int = wrap(current - 1, size)
+
+    // The mini-player appears the moment a track exists, on every
+    // surface except the now-playing layer itself, which carries
+    // its own transport. No track yet, no mini-player.
+    fun miniPlayerVisible(hasTrack: Boolean, nowPlayingOpen: Boolean): Boolean =
+        hasTrack && !nowPlayingOpen
 }

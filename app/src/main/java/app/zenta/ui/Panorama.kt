@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,6 +102,7 @@ fun ZentaApp() {
         animationSpec = tween(durationMillis = 400),
         label = "accent",
     )
+    val keyboard = LocalSoftwareKeyboardController.current
     val pagerState = rememberPagerState(pageCount = { PivotNames.size })
     val scope = rememberCoroutineScope()
 
@@ -160,6 +164,9 @@ fun ZentaApp() {
         PlaybackEngine.playQueue(PlayerLogic.wrap(index, tracks.size))
     }
     fun playSongs(songs: List<CatalogItem>, index: Int) {
+        // Dismiss the search keyboard so it cannot sit over the
+        // mini-player when the layer is minimised again.
+        keyboard?.hide()
         PlaybackEngine.playSongs(songs, index)
         nowPlayingOpen = true
     }
@@ -359,9 +366,28 @@ fun ZentaApp() {
             )
         }
 
-        if (track != null) Column(
+        // Detail pages sit under the mini-player and now-playing
+        // layer: playing from an artist, album or playlist page
+        // must surface both at once, not after a Back press.
+        val detailItem = detailStack.lastOrNull()
+        if (detailItem != null) {
+            DetailOverlay(
+                item = detailItem,
+                accent = accent,
+                library = library,
+                onClose = { detailStack = detailStack.dropLast(1) },
+                onOpenItem = { item, context -> openItem(item, context) },
+                onPlaySongs = { songs, index -> playSongs(songs, index) },
+                onTogglePin = { Library.togglePin(it) },
+                onToggleCollected = { Library.toggleCollected(it) },
+            )
+        }
+
+        if (PlayerLogic.miniPlayerVisible(track != null, nowPlayingOpen) && track != null) Column(
             Modifier
                 .align(Alignment.BottomCenter)
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -415,20 +441,6 @@ fun ZentaApp() {
                 onSeek = { fraction -> seekToFraction(fraction) },
                 onJumpTrack = { jumpToTrack(it) },
                 onRetry = { PlaybackEngine.retryCurrent() },
-            )
-        }
-
-        val detailItem = detailStack.lastOrNull()
-        if (detailItem != null) {
-            DetailOverlay(
-                item = detailItem,
-                accent = accent,
-                library = library,
-                onClose = { detailStack = detailStack.dropLast(1) },
-                onOpenItem = { item, context -> openItem(item, context) },
-                onPlaySongs = { songs, index -> playSongs(songs, index) },
-                onTogglePin = { Library.togglePin(it) },
-                onToggleCollected = { Library.toggleCollected(it) },
             )
         }
 
