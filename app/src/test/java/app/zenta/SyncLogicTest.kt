@@ -98,7 +98,7 @@ class SyncLogicTest {
                 .contains("not synced yet"),
         )
         assertTrue(
-            SyncLogic.staleLabel(true, 0L, 3_600_000L, false, false)
+            SyncLogic.staleLabel(true, 1_000L, 3_601_000L, false, false)
                 .contains("1h ago"),
         )
     }
