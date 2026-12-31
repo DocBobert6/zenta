@@ -57,13 +57,146 @@ object PendingVotes {
     }
 }
 
+/** How a library section fetch failed, safe to show plainly. */
+enum class SyncFailureClass {
+    /** YouTube answered with an HTTP error status. */
+    Http,
+
+    /** HTTP 401 or 403: the session was refused for this surface. */
+    AuthRefused,
+
+    /** HTTP 429, or a 403 rate-limit answer. */
+    RateLimited,
+
+    /** No usable network answer at all. */
+    Transport,
+
+    /** The account session changed under the request. */
+    SessionChanged,
+
+    /** The answer arrived but could not be read as a library page. */
+    Parse,
+
+    /** The answer carried no library shelves at all. */
+    EmptyResponse,
+
+    /** Anything else; the class name is kept for diagnostics. */
+    Unknown,
+}
+
+/**
+ * One section failure reduced to its class and HTTP status.
+ * Never carries a cookie, a credential, a signed URL or a
+ * server message body.
+ */
+data class SyncFailure(
+    val failureClass: SyncFailureClass,
+    val httpCode: Int? = null,
+    val detail: String? = null,
+) {
+    fun describe(): String = when (failureClass) {
+        SyncFailureClass.Http -> "http ${httpCode ?: "?"}"
+        SyncFailureClass.AuthRefused ->
+            "session refused (http ${httpCode ?: "?"})"
+        SyncFailureClass.RateLimited -> "rate limited (http ${httpCode ?: 429})"
+        SyncFailureClass.Transport -> "network error"
+        SyncFailureClass.SessionChanged -> "session changed mid-sync"
+        SyncFailureClass.Parse -> "unreadable response"
+        SyncFailureClass.EmptyResponse -> "empty response (no library shelves)"
+        SyncFailureClass.Unknown ->
+            "unknown error" + (detail?.let { " ($it)" } ?: "")
+    }
+}
+
 /** A paginated library fetch and whether it reached the end. */
 data class LibraryFetch(
     val items: List<CatalogItem>,
     val complete: Boolean,
+    val failure: SyncFailure? = null,
 )
 
+/** One library section outcome, for the per-section sync report. */
+data class SectionSyncOutcome(
+    val section: String,
+    val itemCount: Int,
+    val complete: Boolean,
+    val failure: SyncFailure? = null,
+) {
+    fun describe(): String =
+        if (complete) {
+            "$section $itemCount"
+        } else {
+            "$section failed: ${failure?.describe() ?: "incomplete"}"
+        }
+}
+
 object SyncLogic {
+
+    /**
+     * The library surfaces sync reads, section name to browse id.
+     * Matched to Metrolist's complete-library set: liked songs,
+     * library artists, liked albums, liked playlists and uploaded
+     * songs, all read signed-in with no extra params.
+     */
+    val librarySurfaces: List<Pair<String, String>> = listOf(
+        "hearts" to "FEmusic_liked_videos",
+        "artists" to "FEmusic_library_corpus_artists",
+        "albums" to "FEmusic_liked_albums",
+        "playlists" to "FEmusic_liked_playlists",
+        "songs" to "FEmusic_library_privately_owned_tracks",
+    )
+
+    /**
+     * Classify a sync exception by HTTP status when there is one,
+     * otherwise by exception class name. Pure and fixture-tested;
+     * the caller passes names and codes only, never messages that
+     * could carry credentials or signed URLs. A request-body
+     * transformation failure (the alpha.7 root cause: no JSON
+     * content negotiation on the authenticated client) classifies
+     * as Parse with its class name kept, so it can never again
+     * hide as a silent generic failure.
+     */
+    fun classifyFailure(
+        exceptionClassName: String?,
+        httpCode: Int?,
+    ): SyncFailure {
+        if (httpCode != null) {
+            return SyncFailure(
+                failureClass = when (httpCode) {
+                    401, 403 -> SyncFailureClass.AuthRefused
+                    429 -> SyncFailureClass.RateLimited
+                    else -> SyncFailureClass.Http
+                },
+                httpCode = httpCode,
+            )
+        }
+        val name = exceptionClassName.orEmpty()
+        return when {
+            name.contains("Cancellation") ->
+                SyncFailure(SyncFailureClass.SessionChanged)
+            name.contains("Serialization") || name.contains("Json") ||
+                name.contains("Transformation") ||
+                name.contains("NoTransformation") ->
+                SyncFailure(SyncFailureClass.Parse, detail = name)
+            name.contains("IOException") || name.contains("Socket") ||
+                name.contains("Timeout") || name.contains("Connect") ||
+                name.contains("UnknownHost") ->
+                SyncFailure(SyncFailureClass.Transport)
+            else -> SyncFailure(
+                SyncFailureClass.Unknown,
+                detail = name.ifBlank { null },
+            )
+        }
+    }
+
+    /**
+     * Per-section sync report, partial success included: every
+     * section names its count or its failure class, so one bad
+     * surface never reads as a silent all-or-nothing failure.
+     */
+    fun syncReport(outcomes: List<SectionSyncOutcome>): String =
+        outcomes.joinToString(" · ") { it.describe() }
+
     /**
      * The complete-response rule (Metrolist lesson): only a fetch
      * that paginated to the end may replace a saved snapshot. An

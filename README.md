@@ -7,7 +7,7 @@ that follows the artwork with signature magenta as identity.
 
 ## Status
 
-0.1.0-alpha.7 is a sign-in fix build on the account and
+0.1.0-alpha.8 is a library-sync fix build on the account and
 collection build. Google sign-in
 lives in the people pivot: a WebView on the real
 accounts.google.com page, where the user types their own

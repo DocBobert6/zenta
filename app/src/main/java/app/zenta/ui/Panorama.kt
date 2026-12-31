@@ -256,6 +256,15 @@ fun ZentaApp() {
         detailStack = detailStack.dropLast(1)
     }
 
+    val headerDensity = LocalDensity.current
+    val headerCutout = WindowInsets.displayCutout
+    val headerStatusBar = WindowInsets.statusBars
+    val headerTopPadding = with(headerDensity) {
+        SignInLogic.pivotHeaderTopPaddingDp(
+            cutoutTopDp = headerCutout.getTop(headerDensity).toDp().value.toInt(),
+            statusBarTopDp = headerStatusBar.getTop(headerDensity).toDp().value.toInt(),
+        ).dp
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -275,7 +284,7 @@ fun ZentaApp() {
                     Modifier
                         .fillMaxSize()
                         .padding(start = ZentaTokens.PagePadding, end = 10.dp)
-                        .padding(top = 64.dp),
+                        .padding(top = headerTopPadding),
                 ) {
                     Text(
                         PivotNames[page],
@@ -455,6 +464,7 @@ fun ZentaApp() {
         if (diagnosticsOpen) {
             DiagnosticsOverlay(
                 diagnostics = engine.diagnostics,
+                account = account,
                 accent = accent,
                 onClose = { diagnosticsOpen = false },
                 onRetry = { PlaybackEngine.retryCurrent() },
@@ -501,7 +511,7 @@ private fun ZentaTopBar(accent: Color) {
                 start = startPadding,
                 end = endPadding,
                 top = topPadding,
-                bottom = 12.dp,
+                bottom = 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {

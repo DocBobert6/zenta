@@ -192,12 +192,24 @@ object SignInLogic {
         }
 
     /**
-     * Top-bar top padding in dp: the row sits below whichever is
-     * taller, the camera cutout or the status bar, plus the
-     * standing 12dp breathing room. Immersive hides the status
-     * bar, but its inset and the cutout inset still report, so
-     * the clock and battery clear the notch on every device.
+     * Top-bar top padding in dp: the row sits just below
+     * whichever is taller, the camera cutout or the status bar.
+     * Alpha.7 added 12dp of breathing room and the row landed on
+     * the pivot header; 4dp clears the cutout without the
+     * overshoot. Immersive hides the status bar, but its inset
+     * and the cutout inset still report, so the clock and
+     * battery clear the notch on every device.
      */
     fun topBarTopPaddingDp(cutoutTopDp: Int, statusBarTopDp: Int): Int =
-        maxOf(cutoutTopDp, statusBarTopDp, 0) + 12
+        maxOf(cutoutTopDp, statusBarTopDp, 0) + 4
+
+    /**
+     * Pivot header top padding in dp: the standing 64dp, pushed
+     * down only when a tall cutout makes the top bar (top
+     * padding plus its 30dp row and bottom padding) reach past
+     * it, keeping 8dp between the top bar and the header. The
+     * header never sits under the wordmark, clock or battery.
+     */
+    fun pivotHeaderTopPaddingDp(cutoutTopDp: Int, statusBarTopDp: Int): Int =
+        maxOf(64, topBarTopPaddingDp(cutoutTopDp, statusBarTopDp) + 38)
 }

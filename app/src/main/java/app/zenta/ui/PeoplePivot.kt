@@ -339,6 +339,16 @@ private fun AccountSection(
         fontSize = 13.5.sp,
         lineHeight = 19.sp,
     )
+    if (account.syncDetail != null) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            account.syncDetail,
+            color = if (account.syncFailed) Color(0xFFFFB03A) else ZentaTokens.Faint,
+            fontFamily = Selawik,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+    }
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         AccountPill(

@@ -6,6 +6,7 @@ import app.zenta.LibraryFetch
 import app.zenta.LyricsLogic
 import app.zenta.LyricsResult
 import app.zenta.LyricsSource
+import app.zenta.SyncFailure
 import app.zenta.SyncLogic
 import app.zenta.TimedLine
 import com.metrolist.innertubex.InnerTube
@@ -40,8 +41,13 @@ import com.metrolist.innertubex.pages.moreSearchResults
 import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.statement.bodyAsText
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,8 +130,26 @@ data class PlaylistOutcome(
  */
 class MusicRepository(private val sharedHttp: OkHttpClient) {
 
+    // JSON content negotiation must be installed on the client
+    // handed to InnerTubeX, exactly as Metrolist installs it.
+    // InnerTubeX adds its own only to its anonymous client; its
+    // authenticated client inherits this client's plugins. Without
+    // it (alpha.6 and alpha.7) every signed-in request failed at
+    // request-body transformation before reaching the network:
+    // account menu and all five library sections, immediately,
+    // while anonymous catalogue and playback kept working.
+    // explicitNulls off matches Metrolist, so null context fields
+    // are omitted rather than sent.
     private val httpClient: HttpClient = HttpClient(OkHttp) {
         engine { preconfigured = sharedHttp }
+        install(ContentNegotiation) {
+            json(
+                Json {
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                },
+            )
+        }
     }
     private val innerTube = InnerTube(httpClient = httpClient)
     private val configStore = RemotePlayerConfigStore(
@@ -227,8 +251,11 @@ class MusicRepository(private val sharedHttp: OkHttpClient) {
         val page = try {
             innerTube.browsePage(browseId, setLogin = true)
         } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            return LibraryFetch(emptyList(), complete = false)
+            return LibraryFetch(
+                emptyList(),
+                complete = false,
+                failure = syncFailureOf(error),
+            )
         }
         val items = page.sections.flatMap { it.items }
             .mapNotNull { it.toCatalogItem() }
@@ -236,20 +263,40 @@ class MusicRepository(private val sharedHttp: OkHttpClient) {
         var continuation = page.sections.firstNotNullOfOrNull { it.continuation }
             ?: page.continuation
         val seenTokens = mutableSetOf<String>()
-        var complete = true
+        var failure: SyncFailure? = null
         while (continuation != null) {
             if (!seenTokens.add(continuation.token)) break
             val next = try {
                 innerTube.moreItems(continuation, setLogin = true)
             } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                complete = false
+                failure = syncFailureOf(error)
                 break
             }
             items += next.items.mapNotNull { it.toCatalogItem() }
             continuation = next.continuation
         }
-        return LibraryFetch(items, complete)
+        return LibraryFetch(items, complete = failure == null, failure = failure)
+    }
+
+    /**
+     * Reduce a sync exception to its failure class. A library
+     * session-change cancellation is reported as its own class
+     * (the sync coroutine itself is still active); a real
+     * cancellation of this coroutine is rethrown untouched.
+     * Messages are never propagated: class names and HTTP codes
+     * only, so no credential or signed URL can reach the UI.
+     */
+    private suspend fun syncFailureOf(error: Exception): SyncFailure {
+        if (error is kotlinx.coroutines.CancellationException &&
+            !currentCoroutineContext().isActive
+        ) {
+            throw error
+        }
+        val httpCode = (error as? InnerTubeHttpException)?.status?.value
+        return SyncLogic.classifyFailure(
+            exceptionClassName = error::class.simpleName,
+            httpCode = httpCode,
+        )
     }
 
     suspend fun homeSections(): List<CatalogSection> = catalog {

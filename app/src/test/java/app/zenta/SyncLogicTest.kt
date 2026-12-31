@@ -190,4 +190,90 @@ class SyncLogicTest {
             LyricsResult(LyricsSource.None).sourceLabel().contains("no lyrics"),
         )
     }
+
+    @Test
+    fun librarySurfacesMatchCompleteLibrarySet() {
+        // The five signed-in library surfaces, no extra params,
+        // matched to Metrolist's complete-library set.
+        assertEquals(
+            listOf(
+                "hearts" to "FEmusic_liked_videos",
+                "artists" to "FEmusic_library_corpus_artists",
+                "albums" to "FEmusic_liked_albums",
+                "playlists" to "FEmusic_liked_playlists",
+                "songs" to "FEmusic_library_privately_owned_tracks",
+            ),
+            SyncLogic.librarySurfaces,
+        )
+    }
+
+    @Test
+    fun syncFailureClassificationNamesClassAndStatus() {
+        assertEquals(
+            SyncFailureClass.AuthRefused,
+            SyncLogic.classifyFailure("InnerTubeHttpException", 403).failureClass,
+        )
+        assertEquals(
+            "session refused (http 401)",
+            SyncLogic.classifyFailure(null, 401).describe(),
+        )
+        assertEquals(
+            SyncFailureClass.RateLimited,
+            SyncLogic.classifyFailure(null, 429).failureClass,
+        )
+        assertEquals("http 500", SyncLogic.classifyFailure(null, 500).describe())
+        assertEquals(
+            SyncFailureClass.Transport,
+            SyncLogic.classifyFailure("UnknownHostException", null).failureClass,
+        )
+        assertEquals(
+            SyncFailureClass.SessionChanged,
+            SyncLogic.classifyFailure("CancellationException", null).failureClass,
+        )
+        // The alpha.7 root cause class: request-body transformation
+        // with no JSON content negotiation on the authenticated
+        // client. It must classify as Parse, never silent unknown.
+        val transform = SyncLogic.classifyFailure(
+            "NoTransformationFoundException",
+            null,
+        )
+        assertEquals(SyncFailureClass.Parse, transform.failureClass)
+        assertTrue(transform.describe().contains("NoTransformationFoundException"))
+        assertEquals(
+            SyncFailureClass.Unknown,
+            SyncLogic.classifyFailure("IllegalStateException", null).failureClass,
+        )
+    }
+
+    @Test
+    fun syncReportShowsPartialSuccessPerSection() {
+        val report = SyncLogic.syncReport(
+            listOf(
+                SectionSyncOutcome("hearts", 123, complete = true),
+                SectionSyncOutcome(
+                    "artists",
+                    0,
+                    complete = false,
+                    failure = SyncLogic.classifyFailure(null, 403),
+                ),
+                SectionSyncOutcome("albums", 7, complete = true),
+            ),
+        )
+        assertEquals(
+            "hearts 123 · artists failed: session refused (http 403) · albums 7",
+            report,
+        )
+    }
+
+    @Test
+    fun emptyResponseFailureNeverReadsComplete() {
+        val fetch = LibraryFetch(
+            emptyList(),
+            complete = false,
+            failure = SyncFailure(SyncFailureClass.EmptyResponse),
+        )
+        val previous = listOf(song("a"))
+        assertEquals(previous, SyncLogic.replaceSnapshot(previous, fetch))
+        assertTrue(fetch.failure!!.describe().contains("empty response"))
+    }
 }

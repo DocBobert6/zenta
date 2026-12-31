@@ -10,6 +10,9 @@ import app.zenta.Library
 import app.zenta.LibraryFetch
 import app.zenta.PendingVote
 import app.zenta.PendingVotes
+import app.zenta.SectionSyncOutcome
+import app.zenta.SyncFailure
+import app.zenta.SyncFailureClass
 import app.zenta.SyncLogic
 import app.zenta.playback.PlaybackEngine
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +38,8 @@ data class AccountState(
     val avatarUrl: String? = null,
     val syncing: Boolean = false,
     val syncFailed: Boolean = false,
+    /** Per-section sync report; failure classes only, no credentials. */
+    val syncDetail: String? = null,
     val lastSyncMs: Long = 0L,
     val hearts: List<CatalogItem> = emptyList(),
     val artists: List<CatalogItem> = emptyList(),
@@ -150,10 +155,31 @@ object AccountSync {
     }
 
     private suspend fun refreshAccountInfo() {
-        val info = withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             runCatching { PlaybackEngine.catalogRepository().accountInfo() }
-                .getOrNull()
-        } ?: return
+        }
+        val info = result.getOrNull()
+        if (info == null) {
+            // Name the failure class instead of staying silent:
+            // in alpha.7 the account menu failed the same way
+            // sync did and nothing anywhere said so.
+            val error = result.exceptionOrNull()
+            val failure = when (error) {
+                is app.zenta.playback.CatalogFailure -> SyncLogic.classifyFailure(
+                    exceptionClassName = null,
+                    httpCode = error.httpCode,
+                )
+                null -> SyncFailure(SyncFailureClass.EmptyResponse)
+                else -> SyncLogic.classifyFailure(
+                    exceptionClassName = error::class.simpleName,
+                    httpCode = null,
+                )
+            }
+            _state.update {
+                it.copy(syncDetail = "account menu failed: ${failure.describe()}")
+            }
+            return
+        }
         prefs().edit()
             .putString(KEY_NAME, info.name)
             .putString(KEY_EMAIL, info.email)
@@ -206,9 +232,17 @@ object AccountSync {
         if (!_state.value.signedIn || _state.value.syncing) return
         _state.update { it.copy(syncing = true, syncFailed = false) }
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { runSync() }
-            _state.update {
-                it.copy(syncing = false, syncFailed = !ok)
+            try {
+                val ok = withContext(Dispatchers.IO) { runSync() }
+                _state.update {
+                    it.copy(syncing = false, syncFailed = !ok)
+                }
+            } finally {
+                // Never leave the syncing flag stuck: a cancelled
+                // sync must not block every later retry.
+                if (_state.value.syncing) {
+                    _state.update { it.copy(syncing = false) }
+                }
             }
             loadSnapshot()
         }
@@ -217,20 +251,21 @@ object AccountSync {
     private suspend fun runSync(): Boolean {
         val dao = database?.dao() ?: return false
         val repository = PlaybackEngine.catalogRepository()
-        val surfaces = listOf(
-            SyncSections.HEARTS to "FEmusic_liked_videos",
-            SyncSections.ARTISTS to "FEmusic_library_corpus_artists",
-            SyncSections.ALBUMS to "FEmusic_liked_albums",
-            SyncSections.PLAYLISTS to "FEmusic_liked_playlists",
-            SyncSections.SONGS to "FEmusic_library_privately_owned_tracks",
-        )
         var allComplete = true
-        for ((section, browseId) in surfaces) {
+        val outcomes = mutableListOf<SectionSyncOutcome>()
+        for ((section, browseId) in SyncLogic.librarySurfaces) {
             val fetch: LibraryFetch = try {
                 repository.librarySection(browseId)
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                LibraryFetch(emptyList(), complete = false)
+                LibraryFetch(
+                    emptyList(),
+                    complete = false,
+                    failure = SyncLogic.classifyFailure(
+                        exceptionClassName = error::class.simpleName,
+                        httpCode = null,
+                    ),
+                )
             }
             if (fetch.complete) {
                 // Complete-response-only replacement, per section.
@@ -240,6 +275,15 @@ object AccountSync {
             } else {
                 allComplete = false
             }
+            outcomes += SectionSyncOutcome(
+                section = section,
+                itemCount = fetch.items.size,
+                complete = fetch.complete,
+                failure = fetch.failure,
+            )
+            // Partial success is reported as it lands, per section,
+            // never as all-or-nothing silence.
+            _state.update { it.copy(syncDetail = SyncLogic.syncReport(outcomes)) }
         }
         if (allComplete) {
             dao.putMeta(

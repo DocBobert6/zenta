@@ -1,9 +1,6 @@
-## New features
-- Paste-a-session-cookie fallback (advanced) in the people pivot account section, for when Google refuses the sign-in browser
-
 ## Improvements
-- The clock and battery sit clear of the camera cutout, in Selawik
-- Accent choice now lives in the people pivot under "accent"; the top bar is wordmark, clock and battery only
+- Library sync now reports each section by name with its count, and a failure names its class and HTTP status in the people pivot and in playback diagnostics instead of failing silently
+- The wordmark, clock and battery sit higher, clear of the camera cutout and clear of the pivot header
 
 ## Bug fixes
 - Various bug fixes and stability improvements

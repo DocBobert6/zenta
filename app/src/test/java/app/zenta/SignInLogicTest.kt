@@ -177,13 +177,19 @@ class SignInLogicTest {
 
     @Test
     fun topBarClearsCutout() {
-        // No cutout, immersive: standing padding only.
-        assertEquals(12, SignInLogic.topBarTopPaddingDp(0, 0))
+        // No cutout, immersive: minimal padding only. Alpha.7
+        // added 12dp and the row landed on the pivot header.
+        assertEquals(4, SignInLogic.topBarTopPaddingDp(0, 0))
         // Cutout taller than the hidden status bar wins.
-        assertEquals(40, SignInLogic.topBarTopPaddingDp(28, 0))
-        assertEquals(40, SignInLogic.topBarTopPaddingDp(28, 24))
+        assertEquals(32, SignInLogic.topBarTopPaddingDp(28, 0))
+        assertEquals(32, SignInLogic.topBarTopPaddingDp(28, 24))
         // A taller status bar (bars summoned) wins instead.
-        assertEquals(44, SignInLogic.topBarTopPaddingDp(28, 32))
-        assertEquals(12, SignInLogic.topBarTopPaddingDp(-5, -1))
+        assertEquals(36, SignInLogic.topBarTopPaddingDp(28, 32))
+        assertEquals(4, SignInLogic.topBarTopPaddingDp(-5, -1))
+        // Header keeps its standing 64dp unless a tall cutout
+        // pushes the top bar past it.
+        assertEquals(64, SignInLogic.pivotHeaderTopPaddingDp(28, 24))
+        assertEquals(64, SignInLogic.pivotHeaderTopPaddingDp(0, 0))
+        assertEquals(82, SignInLogic.pivotHeaderTopPaddingDp(40, 24))
     }
 }

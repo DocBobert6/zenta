@@ -37,6 +37,7 @@ import app.zenta.playback.DiagnosticsState
 @Composable
 fun DiagnosticsOverlay(
     diagnostics: DiagnosticsState,
+    account: app.zenta.account.AccountState,
     accent: Color,
     onClose: () -> Unit,
     onRetry: () -> Unit,
@@ -87,7 +88,29 @@ fun DiagnosticsOverlay(
                 "${formatBytes(diagnostics.cacheBytes)} of " +
                     formatBytes(diagnostics.cacheBoundBytes),
             )
-            DiagnosticRow("account", "anonymous — no sign-in in this build")
+            DiagnosticRow(
+                "account",
+                if (account.signedIn) {
+                    "signed in" + account.name.ifBlank { "" }
+                        .let { if (it.isBlank()) "" else " as ${it.lowercase()}" }
+                } else {
+                    "anonymous — signed out"
+                },
+            )
+            DiagnosticRow(
+                "library sync",
+                app.zenta.SyncLogic.staleLabel(
+                    signedIn = account.signedIn,
+                    lastSyncMs = account.lastSyncMs,
+                    nowMs = System.currentTimeMillis(),
+                    syncing = account.syncing,
+                    failed = account.syncFailed,
+                ),
+            )
+            DiagnosticRow(
+                "sync detail",
+                account.syncDetail ?: "no sync attempted yet this session",
+            )
             Spacer(Modifier.height(30.dp))
             Box(
                 Modifier
