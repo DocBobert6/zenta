@@ -125,3 +125,12 @@ tasks.register<Exec>("checkDexRegisters") {
         "${layout.buildDirectory.get()}/outputs/apk/release"
     )
 }
+
+// Full test stack traces in CI logs so a red startup gate is diagnosable.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStackTraces = true
+        showCauses = true
+    }
+}
