@@ -400,8 +400,7 @@ fun DetailOverlay(
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(16.dp)
+                .padding(top = 28.dp, end = 28.dp)
                 .size(46.dp)
                 .clip(CircleShape)
                 .background(Color(0x6B0C0C0E))

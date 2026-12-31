@@ -2,6 +2,12 @@ package app.zenta.playback
 
 import app.zenta.CatalogItem
 import app.zenta.ItemKind
+import app.zenta.LibraryFetch
+import app.zenta.LyricsLogic
+import app.zenta.LyricsResult
+import app.zenta.LyricsSource
+import app.zenta.SyncLogic
+import app.zenta.TimedLine
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
@@ -27,6 +33,7 @@ import com.metrolist.innertubex.pages.browsePage
 import com.metrolist.innertubex.pages.charts
 import com.metrolist.innertubex.pages.home
 import com.metrolist.innertubex.pages.lyricsForVideo
+import com.metrolist.innertubex.pages.syncedLyricsForVideo
 import com.metrolist.innertubex.pages.moodsAndGenres
 import com.metrolist.innertubex.pages.moreItems
 import com.metrolist.innertubex.pages.moreSearchResults
@@ -96,8 +103,10 @@ data class PlaylistOutcome(
 )
 
 /**
- * The only place InnerTubeX is touched. Anonymous visitor session: no
- * sign-in, no cookie, no account state anywhere in this build.
+ * The only place InnerTubeX is touched. Anonymous until the user
+ * signs in; then the session cookie (decrypted by AccountSync,
+ * never logged here) is set on the InnerTube session and attached
+ * by the library to login-supported requests only.
  *
  * Catalogue surfaces are the pinned v0.14.0 page APIs as shipped:
  * searchPage, home, charts, moodsAndGenres, artistPage, albumPage,
@@ -113,10 +122,10 @@ data class PlaylistOutcome(
  * arrived on main after the tag), so extraction relies on the client
  * profiles that need no token, with profile exclusion on rejection.
  */
-class MusicRepository(sharedOkHttp: OkHttpClient) {
+class MusicRepository(private val sharedHttp: OkHttpClient) {
 
     private val httpClient: HttpClient = HttpClient(OkHttp) {
-        engine { preconfigured = sharedOkHttp }
+        engine { preconfigured = sharedHttp }
     }
     private val innerTube = InnerTube(httpClient = httpClient)
     private val configStore = RemotePlayerConfigStore(
@@ -184,12 +193,108 @@ class MusicRepository(sharedOkHttp: OkHttpClient) {
         parseSuggestions(response.bodyAsText())
     }
 
+    /** Set or clear the account session. Cookie value never logged. */
+    fun setSession(cookie: String?, visitorData: String?, dataSyncId: String?) {
+        innerTube.replaceSession(
+            cookie = cookie,
+            visitorData = visitorData,
+            dataSyncId = dataSyncId,
+            authUser = "0",
+            useLoginForBrowse = cookie != null,
+        )
+    }
+
+    val signedIn: Boolean get() = innerTube.hasSapCookieAuth()
+
+    data class AccountInfoOutcome(
+        val name: String,
+        val email: String?,
+        val avatarUrl: String?,
+    )
+
+    /** Signed-in identity from the account menu, parsed tolerantly. */
+    suspend fun accountInfo(): AccountInfoOutcome? = catalog {
+        val body = innerTube.accountMenu(YouTubeClient.WEB_REMIX).bodyAsText()
+        parseAccountInfo(body)
+    }
+
+    /**
+     * One library surface, paginated to the end with continuations
+     * (each keeping its visitor). Complete only when the list ends
+     * without error; duplicates are preserved by occurrence.
+     */
+    suspend fun librarySection(browseId: String): LibraryFetch {
+        val page = try {
+            innerTube.browsePage(browseId, setLogin = true)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            return LibraryFetch(emptyList(), complete = false)
+        }
+        val items = page.sections.flatMap { it.items }
+            .mapNotNull { it.toCatalogItem() }
+            .toMutableList()
+        var continuation = page.sections.firstNotNullOfOrNull { it.continuation }
+            ?: page.continuation
+        val seenTokens = mutableSetOf<String>()
+        var complete = true
+        while (continuation != null) {
+            if (!seenTokens.add(continuation.token)) break
+            val next = try {
+                innerTube.moreItems(continuation, setLogin = true)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                complete = false
+                break
+            }
+            items += next.items.mapNotNull { it.toCatalogItem() }
+            continuation = next.continuation
+        }
+        return LibraryFetch(items, complete)
+    }
+
     suspend fun homeSections(): List<CatalogSection> = catalog {
         innerTube.home().sections.map { it.toCatalogSection() }
     }
 
+    /**
+     * Charts. Root cause of the alpha.5 empty charts: the anonymous
+     * FEmusic_charts page carries chart playlists, artists and
+     * trending videos, but chart songs only for signed-in accounts
+     * (ytmusicapi documents the same gate), so filtering sections
+     * to songs came back empty while moods worked. Fix: browse
+     * charts signed-in when a session exists, and otherwise follow
+     * the first chart playlist on the page and present its songs,
+     * labelled with that playlist title so the source stays honest.
+     */
     suspend fun chartsSections(): List<CatalogSection> = catalog {
-        innerTube.charts().sections.map { it.toCatalogSection() }
+        val page = innerTube.browsePage(
+            "FEmusic_charts",
+            setLogin = signedIn,
+        )
+        val sections = page.sections.map { it.toCatalogSection() }
+        val songs = sections.flatMap { it.items }
+            .filter { it.kind == ItemKind.Song }
+        if (songs.isNotEmpty()) return@catalog sections
+        val chartPlaylist = sections.flatMap { it.items }
+            .firstOrNull { it.kind == ItemKind.Playlist }
+            ?: return@catalog sections
+        val playlist = innerTube.playlistPage(
+            chartPlaylist.id,
+            setLogin = signedIn,
+        ) ?: return@catalog sections
+        val playlistSongs = playlist.items.items
+            .mapNotNull { it.toCatalogItem() }
+            .filter { it.kind == ItemKind.Song }
+        if (playlistSongs.isEmpty()) {
+            sections
+        } else {
+            listOf(
+                CatalogSection(
+                    title = chartPlaylist.title,
+                    items = playlistSongs,
+                ),
+            ) + sections
+        }
     }
 
     suspend fun moodSections(): List<CatalogSection> = catalog {
@@ -268,16 +373,16 @@ class MusicRepository(sharedOkHttp: OkHttpClient) {
             kind = ItemKind.Song,
             id = id,
             title = title.lowercase(),
-            subtitle = listOfNotNull(
-                artists.firstOrNull()?.name?.lowercase(),
-                album?.name?.lowercase(),
-            ).joinToString(" · "),
+            subtitle = listOf(
+                SyncLogic.pickArtist(artists.map { it.name }).lowercase(),
+                album?.name?.lowercase().orEmpty(),
+            ).filter { it.isNotBlank() }.joinToString(" · "),
             thumbnailUrl = upscaleThumbnail(thumbnail),
             durationSeconds = durationSeconds,
             artistId = artists.firstOrNull()?.id,
             albumId = album?.id,
             albumTitle = album?.name?.lowercase() ?: "",
-            artistName = artists.firstOrNull()?.name?.lowercase() ?: "",
+            artistName = SyncLogic.pickArtist(artists.map { it.name }).lowercase(),
         )
         is ArtistItem -> CatalogItem(
             kind = ItemKind.Artist,
@@ -373,16 +478,97 @@ class MusicRepository(sharedOkHttp: OkHttpClient) {
         )
     }
 
-    /** Plain lyrics for a song, or null when YouTube Music has none. */
-    suspend fun lyrics(videoId: String): List<String>? = try {
-        innerTube.lyricsForVideo(videoId)?.text
-            ?.lines()
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.takeIf { it.isNotEmpty() }
-    } catch (error: Exception) {
-        if (error is kotlinx.coroutines.CancellationException) throw error
-        null
+    /**
+     * Lyrics, best first: YouTube Music timed lyrics (the iOS
+     * client surface in InnerTubeX v0.14.0), LRCLIB synced LRC
+     * matched by title, artist and duration, then plain YouTube
+     * Music lyrics honestly labelled not timed. No source is an
+     * honest empty state, never an error.
+     */
+    suspend fun lyrics(
+        videoId: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationSeconds: Int,
+    ): LyricsResult {
+        val timed = try {
+            innerTube.syncedLyricsForVideo(videoId)?.lines
+                ?.map { TimedLine(it.text, it.startMillis, it.endMillis) }
+                ?.takeIf { it.isNotEmpty() }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        }
+        if (timed != null) {
+            return LyricsResult(LyricsSource.YouTubeMusicTimed, timed = timed)
+        }
+        val lrclib = lrclibLyrics(title, artist, album, durationSeconds)
+        if (lrclib != null) {
+            return LyricsResult(LyricsSource.LrclibSynced, timed = lrclib)
+        }
+        val plain = try {
+            innerTube.lyricsForVideo(videoId)?.text
+                ?.lines()
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.takeIf { it.isNotEmpty() }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        }
+        return if (plain != null) {
+            LyricsResult(LyricsSource.YouTubeMusicPlain, plain = plain)
+        } else {
+            LyricsResult(LyricsSource.None)
+        }
+    }
+
+    private fun lrclibLyrics(
+        title: String,
+        artist: String,
+        album: String,
+        durationSeconds: Int,
+    ): List<TimedLine>? {
+        if (title.isBlank() || artist.isBlank()) return null
+        val url = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("lrclib.net")
+            .addPathSegments("api/get")
+            .addQueryParameter("track_name", title)
+            .addQueryParameter("artist_name", artist)
+            .apply {
+                if (album.isNotBlank()) addQueryParameter("album_name", album)
+                if (durationSeconds > 0) {
+                    addQueryParameter("duration", durationSeconds.toString())
+                }
+            }
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Zenta/0.1.0 (https://github.com/DocBobert6/zenta)",
+            )
+            .build()
+        return try {
+            sharedHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val root = JSONObject(response.body?.string().orEmpty())
+                val synced = root.optString("syncedLyrics")
+                    .takeIf { it.isNotBlank() } ?: return null
+                val acceptable = LyricsLogic.lrclibAcceptable(
+                    wantedArtist = artist,
+                    wantedDurationSeconds = durationSeconds,
+                    recordArtist = root.optString("artistName"),
+                    recordDurationSeconds = root.optInt("duration", 0),
+                )
+                if (!acceptable) return null
+                LyricsLogic.parseLrc(synced).takeIf { it.isNotEmpty() }
+            }
+        } catch (error: Exception) {
+            null
+        }
     }
 
     companion object {
@@ -433,4 +619,49 @@ internal fun parseSuggestions(body: String): List<String> {
     }
     walk(root)
     return out.take(8)
+}
+
+
+/** Tolerant account-menu parse: name, email, handle, avatar. */
+internal fun parseAccountInfo(
+    body: String,
+): MusicRepository.AccountInfoOutcome? {
+    val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+    var header: JSONObject? = null
+    fun walk(element: Any?) {
+        if (header != null) return
+        when (element) {
+            is JSONObject -> {
+                element.optJSONObject("activeAccountHeaderRenderer")
+                    ?.let { header = it; return }
+                val keys = element.keys()
+                while (keys.hasNext()) walk(element.opt(keys.next()))
+            }
+            is JSONArray -> {
+                for (i in 0 until element.length()) walk(element.opt(i))
+            }
+        }
+    }
+    walk(root)
+    val found = header ?: return null
+    fun runsText(key: String): String? {
+        val runs = found.optJSONObject(key)?.optJSONArray("runs") ?: return null
+        return buildString {
+            for (i in 0 until runs.length()) {
+                append(runs.optJSONObject(i)?.optString("text") ?: "")
+            }
+        }.trim().takeIf { it.isNotEmpty() }
+    }
+    val thumbnails = found.optJSONObject("accountPhoto")
+        ?.optJSONArray("thumbnails")
+    val avatar = thumbnails
+        ?.optJSONObject(thumbnails.length() - 1)
+        ?.optString("url")
+        ?.takeIf { it.isNotBlank() }
+    val name = runsText("accountName") ?: return null
+    return MusicRepository.AccountInfoOutcome(
+        name = name,
+        email = runsText("email"),
+        avatarUrl = avatar,
+    )
 }

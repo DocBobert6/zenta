@@ -1,6 +1,14 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.ksp)
+}
+
+// Room exported schemas are committed under app/schemas; a schema
+// change is a new database version plus a migration, never a
+// regenerated schema.
+room3 {
+    schemaDirectory("$projectDir/schemas")
 }
 
 android {
@@ -15,8 +23,8 @@ android {
         applicationId = "app.zenta"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.1.0-alpha.5"
+        versionCode = 6
+        versionName = "0.1.0-alpha.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -108,6 +116,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.room.runtime)
+    implementation(libs.sqlite.framework)
+    ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

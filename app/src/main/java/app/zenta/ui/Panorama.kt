@@ -55,6 +55,9 @@ import app.zenta.CatalogItem
 import app.zenta.HeartState
 import app.zenta.ItemKind
 import app.zenta.Library
+import app.zenta.LyricsResult
+import app.zenta.SyncLogic
+import app.zenta.account.AccountSync
 import app.zenta.PlayerLogic
 import app.zenta.playback.PlaybackEngine
 import app.zenta.playback.PlaybackService
@@ -75,7 +78,7 @@ fun ZentaApp() {
         context.getSharedPreferences("zenta-settings", android.content.Context.MODE_PRIVATE)
     }
     var accentMode by remember {
-        mutableStateOf(prefs.getString("accent-mode", "adaptive") ?: "adaptive")
+        mutableStateOf(SyncLogic.accentModeDefault(prefs.getString("accent-mode", null)))
     }
     val engine by PlaybackEngine.state.collectAsState()
     val library by Library.state.collectAsState()
@@ -90,7 +93,9 @@ fun ZentaApp() {
     var diagnosticsOpen by remember { mutableStateOf(false) }
     var detailStack by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var npPanel by remember { mutableStateOf("lyrics") }
-    var lyrics by remember { mutableStateOf<List<String>?>(null) }
+    var lyrics by remember { mutableStateOf<LyricsResult?>(null) }
+    var signInOpen by remember { mutableStateOf(false) }
+    val account by AccountSync.state.collectAsState()
     var artworkAccent by remember { mutableStateOf<Color?>(null) }
     val hearts = tracks.map { library.hearts[it.videoId] ?: HeartState.Neutral }
     val targetAccent = PlayerLogic.accentFor(
@@ -140,7 +145,7 @@ fun ZentaApp() {
     LaunchedEffect(thumbnailUrl) {
         artworkAccent = thumbnailUrl?.let { extractAccent(it) }
     }
-    // Real plain lyrics for the current song, when they exist.
+    // Timed lyrics for the current song, plain honestly labelled.
     val currentVideoId = track?.videoId
     LaunchedEffect(currentVideoId) {
         lyrics = null
@@ -155,22 +160,32 @@ fun ZentaApp() {
         prefs.edit().putString("accent-mode", mode).apply()
     }
     fun cycleHeart() {
-        // Hearts are local only in this build; account writeback is a
-        // later phase. Loving a song also keeps it in collection.
+        // Hearts apply locally at once and queue as pending votes;
+        // account writeback executes the queue in Build 6.
         track?.let { Library.cycleHeart(it.toCatalogItem()) }
     }
     fun jumpToTrack(index: Int) {
         if (tracks.isEmpty()) return
         PlaybackEngine.playQueue(PlayerLogic.wrap(index, tracks.size))
     }
-    fun playSongs(songs: List<CatalogItem>, index: Int) {
+    fun playSongs(
+        songs: List<CatalogItem>,
+        index: Int,
+        openFull: Boolean = false,
+    ) {
+        // Song-tap rule: a tapped song pops the mini-player, not
+        // the full card. Only pinned quickplay tiles open full.
         // Dismiss the search keyboard so it cannot sit over the
-        // mini-player when the layer is minimised again.
+        // mini-player.
         keyboard?.hide()
         PlaybackEngine.playSongs(songs, index)
-        nowPlayingOpen = true
+        nowPlayingOpen = SyncLogic.opensFullNowPlaying(openFull)
     }
-    fun openItem(item: CatalogItem, queueContext: List<CatalogItem>) {
+    fun openItem(
+        item: CatalogItem,
+        queueContext: List<CatalogItem>,
+        fromPinnedTile: Boolean = false,
+    ) {
         when (item.kind) {
             ItemKind.Song -> {
                 val songs = queueContext
@@ -178,7 +193,7 @@ fun ZentaApp() {
                     .ifEmpty { listOf(item) }
                 val index = songs.indexOfFirst { it.id == item.id }
                     .coerceAtLeast(0)
-                playSongs(songs, index)
+                playSongs(songs, index, openFull = fromPinnedTile)
             }
             ItemKind.Browse -> Unit
             else -> detailStack = detailStack + item
@@ -230,6 +245,7 @@ fun ZentaApp() {
     }
     BackHandler(enabled = nowPlayingOpen) { nowPlayingOpen = false }
     BackHandler(enabled = diagnosticsOpen) { diagnosticsOpen = false }
+    BackHandler(enabled = signInOpen) { signInOpen = false }
     BackHandler(enabled = detailStack.isNotEmpty() && !nowPlayingOpen) {
         detailStack = detailStack.dropLast(1)
     }
@@ -253,8 +269,7 @@ fun ZentaApp() {
                     Modifier
                         .fillMaxSize()
                         .padding(start = ZentaTokens.PagePadding, end = 10.dp)
-                        .statusBarsPadding()
-                        .padding(top = 58.dp),
+                        .padding(top = 64.dp),
                 ) {
                     Text(
                         PivotNames[page],
@@ -280,6 +295,9 @@ fun ZentaApp() {
                             playing = playing,
                             library = library,
                             onOpenItem = { item, context -> openItem(item, context) },
+                            onOpenPinned = { item ->
+                                openItem(item, listOf(item), fromPinnedTile = true)
+                            },
                             onOpenNowPlaying = { nowPlayingOpen = true },
                             onTogglePin = { Library.togglePin(it) },
                             onToggleCollected = { Library.toggleCollected(it) },
@@ -294,6 +312,8 @@ fun ZentaApp() {
                         2 -> CollectionPivot(
                             accent = accent,
                             library = library,
+                            account = account,
+                            onSyncRetry = { AccountSync.syncNow() },
                             onOpenItem = { item, context -> openItem(item, context) },
                             onTogglePin = { Library.togglePin(it) },
                             onToggleCollected = { Library.toggleCollected(it) },
@@ -311,8 +331,12 @@ fun ZentaApp() {
                             track = track,
                             playing = playing,
                             library = library,
+                            account = account,
                             onAccentMode = { setAccentMode(it) },
                             onOpenDiagnostics = { diagnosticsOpen = true },
+                            onSignIn = { signInOpen = true },
+                            onSignOut = { AccountSync.signOut() },
+                            onSyncNow = { AccountSync.syncNow() },
                         )
                     }
                 }
@@ -328,15 +352,17 @@ fun ZentaApp() {
                         listOf(Color.Black, Color.Transparent),
                     ),
                 )
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Wordmark dot: adaptive accent in adaptive mode,
+            // signature magenta in signature mode (accent is
+            // magenta there by definition).
             Box(
                 Modifier
                     .size(13.dp)
                     .clip(CircleShape)
-                    .background(ZentaTokens.Magenta),
+                    .background(accent),
             )
             Spacer(Modifier.width(9.dp))
             Text(
@@ -347,6 +373,8 @@ fun ZentaApp() {
                 fontSize = 19.sp,
             )
             Spacer(Modifier.weight(1f))
+            ClockBattery(accent)
+            Spacer(Modifier.width(12.dp))
             Text(
                 "accent · $accentMode",
                 color = ZentaTokens.Dim,
@@ -387,8 +415,12 @@ fun ZentaApp() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = SyncLogic.miniPlayerBottomPaddingDp(
+                        immersive = true,
+                    ).dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MiniPlayer(
@@ -442,6 +474,10 @@ fun ZentaApp() {
                 onJumpTrack = { jumpToTrack(it) },
                 onRetry = { PlaybackEngine.retryCurrent() },
             )
+        }
+
+        if (signInOpen) {
+            SignInOverlay(accent = accent, onClose = { signInOpen = false })
         }
 
         if (diagnosticsOpen) {

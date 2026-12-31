@@ -43,8 +43,12 @@ fun PeoplePivot(
     track: Track?,
     playing: Boolean,
     library: LibraryState,
+    account: app.zenta.account.AccountState,
     onAccentMode: (String) -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
 ) {
     val topArtists = library.artistPlays.entries
         .sortedByDescending { it.value }
@@ -97,6 +101,8 @@ fun PeoplePivot(
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
+            SectionLabel("account")
+            AccountSection(accent, account, onSignIn, onSignOut, onSyncNow)
             SectionLabel("playback")
             DiagnosticsEntryRow(accent, onOpenDiagnostics)
             Spacer(Modifier.height(150.dp))
@@ -235,4 +241,106 @@ private fun TopArtistBar(name: String, plays: String, fraction: Float, accent: C
             )
         }
     }
+}
+
+@Composable
+private fun AccountSection(
+    accent: Color,
+    account: app.zenta.account.AccountState,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
+    if (!account.signedIn) {
+        Text(
+            "signed out — anonymous mode. sign in to sync your " +
+                "youtube music library, hearts and playlists into " +
+                "collection. sync is read-only in this build: " +
+                "nothing is written back to your account yet.",
+            color = ZentaTokens.Dim,
+            fontFamily = Selawik,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+        Spacer(Modifier.height(14.dp))
+        AccountPill("sign in with google", accent, filled = true) { onSignIn() }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "zenta is an unofficial client. using it may violate " +
+                "youtube's terms of service; the account risk is " +
+                "yours to accept. your session cookie is encrypted " +
+                "on this device and never leaves it except to youtube.",
+            color = ZentaTokens.Faint,
+            fontFamily = Selawik,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+        )
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (account.avatarUrl != null) {
+            coil3.compose.AsyncImage(
+                model = account.avatarUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape),
+            )
+            Spacer(Modifier.width(14.dp))
+        }
+        Column {
+            Text(
+                account.name.lowercase().ifBlank { "signed in" },
+                color = ZentaTokens.Ink,
+                fontFamily = Selawik,
+                fontWeight = FontWeight.Light,
+                fontSize = 26.sp,
+            )
+            if (account.email != null) {
+                Text(
+                    account.email,
+                    color = ZentaTokens.Dim,
+                    fontFamily = Selawik,
+                    fontSize = 13.5.sp,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(
+        app.zenta.SyncLogic.staleLabel(
+            signedIn = true,
+            lastSyncMs = account.lastSyncMs,
+            nowMs = System.currentTimeMillis(),
+            syncing = account.syncing,
+            failed = account.syncFailed,
+        ) + if (account.pendingVotes > 0) {
+            " · ${account.pendingVotes} heart votes queued for writeback"
+        } else {
+            ""
+        },
+        color = ZentaTokens.Dim,
+        fontFamily = Selawik,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+    )
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        AccountPill(
+            if (account.syncing) "syncing…" else "sync now",
+            accent,
+            filled = true,
+        ) { onSyncNow() }
+        AccountPill("sign out", accent, filled = false) { onSignOut() }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "signing out wipes the encrypted session and the synced " +
+            "library from this device. pins, local hearts and " +
+            "history stay.",
+        color = ZentaTokens.Faint,
+        fontFamily = Selawik,
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
+    )
 }

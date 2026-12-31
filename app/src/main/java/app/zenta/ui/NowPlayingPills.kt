@@ -39,8 +39,8 @@ import app.zenta.PlayerLogic
 import app.zenta.Track
 
 // The four now-playing panels behind the pills. Queue and artist use
-// the real queue; lyrics are the song's real plain lyrics when
-// YouTube Music has them. MixView deepens in the player-depth phase.
+// the real queue; lyrics are timed from YouTube Music or LRCLIB
+// when they exist, plain honestly labelled otherwise.
 @Composable
 fun NpPanel(
     panel: String,
@@ -50,15 +50,15 @@ fun NpPanel(
     hearts: List<HeartState>,
     currentTrack: Int,
     playing: Boolean,
-    lyrics: List<String>?,
-    progressFraction: Float,
+    lyrics: app.zenta.LyricsResult?,
+    elapsedSeconds: Float,
     onJumpTrack: (Int) -> Unit,
 ) {
     when (panel) {
         "queue" -> QueuePanel(tracks, accent, hearts, currentTrack, playing, onJumpTrack)
         "mixview" -> MixViewPanel(track, tracks, accent, onJumpTrack)
         "artist" -> ArtistPanel(track, tracks, hearts, currentTrack, onJumpTrack)
-        else -> LyricsPanel(track, accent, lyrics, progressFraction)
+        else -> LyricsPanel(track, accent, lyrics, elapsedSeconds)
     }
 }
 
@@ -66,43 +66,71 @@ fun NpPanel(
 private fun LyricsPanel(
     track: Track,
     accent: Color,
-    lyrics: List<String>?,
-    progressFraction: Float,
+    lyrics: app.zenta.LyricsResult?,
+    elapsedSeconds: Float,
 ) {
-    val lines = lyrics ?: emptyList()
-    val litIndex = if (lines.isNotEmpty()) {
-        (progressFraction * lines.size).toInt().coerceIn(0, lines.size - 1)
+    val result = lyrics
+    val lines = result?.lines ?: emptyList()
+    // Lit line from real timestamps; no progress-fraction estimate.
+    val litIndex = if (result != null && result.isTimed) {
+        app.zenta.LyricsLogic.litIndex(
+            result.timed,
+            (elapsedSeconds * 1000).toLong(),
+        )
     } else {
         -1
     }
-    Column(
-        Modifier
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(litIndex) {
+        if (litIndex > 2) {
+            listState.animateScrollToItem(litIndex - 2)
+        }
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(top = 15.dp, bottom = 34.dp),
     ) {
-        if (lines.isEmpty()) {
+        item {
             Text(
-                "no lyrics for this one",
-                color = ZentaTokens.Faint,
+                result?.sourceLabel() ?: "finding lyrics…",
+                color = accent,
                 fontFamily = Selawik,
-                fontWeight = FontWeight.Light,
-                fontSize = 19.sp,
-            )
-            Text(
-                "youtube music has no plain lyrics for this song. " +
-                    "timed lyrics arrive in a later build.",
-                color = ZentaTokens.Dim,
-                fontFamily = Selawik,
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-                modifier = Modifier.padding(top = 8.dp),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                letterSpacing = 1.1.sp,
+                modifier = Modifier.padding(bottom = 10.dp),
             )
         }
-        lines.forEachIndexed { index, line ->
+        if (lines.isEmpty() && result != null) {
+            item {
+                Text(
+                    "no lyrics for this one",
+                    color = ZentaTokens.Faint,
+                    fontFamily = Selawik,
+                    fontWeight = FontWeight.Light,
+                    fontSize = 19.sp,
+                )
+                Text(
+                    "neither youtube music nor lrclib has lyrics " +
+                        "for this song yet.",
+                    color = ZentaTokens.Dim,
+                    fontFamily = Selawik,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        items(lines.withIndex().toList(), key = { it.index }) { entry ->
             Text(
-                line,
-                color = if (index == litIndex) accent else ZentaTokens.Faint,
+                entry.value,
+                color = if (entry.index == litIndex) {
+                    accent
+                } else {
+                    ZentaTokens.Faint
+                },
                 fontFamily = Selawik,
                 fontWeight = FontWeight.Light,
                 fontSize = 23.sp,

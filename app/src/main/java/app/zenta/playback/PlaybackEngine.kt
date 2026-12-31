@@ -17,6 +17,8 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.database.StandaloneDatabaseProvider
 import app.zenta.CatalogItem
 import app.zenta.Library
+import app.zenta.LyricsResult
+import app.zenta.account.AccountSync
 import app.zenta.Track
 import app.zenta.toTrack
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +79,7 @@ object PlaybackEngine {
     private var consecutiveAutoSkips = 0
     private var recoveryJob: Job? = null
     private var preCacheJob: Job? = null
-    private var lyricsCache = mutableMapOf<String, List<String>>()
+    private var lyricsCache = mutableMapOf<String, LyricsResult>()
 
     fun init(context: Context) {
         if (appContext != null) return
@@ -98,6 +100,7 @@ object PlaybackEngine {
             StandaloneDatabaseProvider(context),
         )
         Library.init(context)
+        AccountSync.init(context)
         startPositionTicker()
         refreshCacheSize()
     }
@@ -229,12 +232,20 @@ object PlaybackEngine {
 
     // --- Lyrics ------------------------------------------------------------
 
-    suspend fun lyricsFor(track: Track): List<String>? {
+    suspend fun lyricsFor(track: Track): LyricsResult? {
         val videoId = track.videoId ?: return null
         lyricsCache[videoId]?.let { return it }
-        val lines = withContext(Dispatchers.IO) { repository.lyrics(videoId) }
-        if (lines != null) lyricsCache[videoId] = lines
-        return lines
+        val result = withContext(Dispatchers.IO) {
+            repository.lyrics(
+                videoId = videoId,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationSeconds = track.durationSeconds,
+            )
+        }
+        lyricsCache[videoId] = result
+        return result
     }
 
     // --- Recovery ----------------------------------------------------------

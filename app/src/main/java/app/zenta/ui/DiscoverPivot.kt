@@ -577,7 +577,20 @@ private fun DiscoverBrowse(
                     .filter { it.kind == ItemKind.Song }
                     .take(10)
                 if (songs.isEmpty()) {
-                    SourceNote("no chart songs came back just now", accent)
+                    SourceNote(
+                        "no chart songs came back just now — chart " +
+                            "songs need a signed-in account, and the " +
+                            "chart playlist did not answer either",
+                        accent,
+                    )
+                } else {
+                    val sourceTitle = charts.sections
+                        .firstOrNull { section ->
+                            section.items.any { it.kind == ItemKind.Song }
+                        }?.title
+                    if (!sourceTitle.isNullOrBlank()) {
+                        SourceNote(sourceTitle, accent)
+                    }
                 }
                 songs.forEachIndexed { index, item ->
                     Row(

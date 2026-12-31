@@ -66,6 +66,12 @@ object Library {
     fun cycleHeart(song: CatalogItem) {
         _state.update { LibraryLogic.cycleHeart(it, song, System.currentTimeMillis()) }
         persist()
+        // Queue the vote for account writeback. Build 5 never sends
+        // it; Build 6 executes the queue. Signed-out votes are
+        // claimed by the first account that signs in.
+        val next = _state.value.hearts[song.id]
+            ?: app.zenta.HeartState.Neutral
+        app.zenta.account.AccountSync.queueVote(song.id, next)
     }
 
     fun heartFor(videoId: String?): HeartState =

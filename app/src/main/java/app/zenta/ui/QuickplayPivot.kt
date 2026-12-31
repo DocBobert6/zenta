@@ -41,6 +41,7 @@ fun QuickplayPivot(
     playing: Boolean,
     library: LibraryState,
     onOpenItem: (CatalogItem, List<CatalogItem>) -> Unit,
+    onOpenPinned: (CatalogItem) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onTogglePin: (CatalogItem) -> Unit,
     onToggleCollected: (CatalogItem) -> Unit,
@@ -130,7 +131,7 @@ fun QuickplayPivot(
                                 accent,
                                 mod,
                                 thumbnailUrl = item.thumbnailUrl,
-                            ) { onOpenItem(item, listOf(item)) }
+                            ) { onOpenPinned(item) }
                         }
                     },
                 )

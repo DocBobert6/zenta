@@ -41,16 +41,19 @@ import app.zenta.LibraryState
 import app.zenta.toTrack
 import kotlinx.coroutines.launch
 
-private val SubPivots = listOf("artists", "albums", "songs", "playlists", "genres")
+private val SubPivots = listOf("artists", "albums", "songs", "playlists", "hearts", "genres")
 
 /**
- * Collection: only what the user added or loved, stored locally.
- * Empty shelves say so and point at discover.
+ * Collection: local adds merged with the synced YouTube Music
+ * library. Local-only items survive every sync; empty shelves
+ * say whether that is signed-out or signed-in-and-empty.
  */
 @Composable
 fun CollectionPivot(
     accent: Color,
     library: LibraryState,
+    account: app.zenta.account.AccountState,
+    onSyncRetry: () -> Unit,
     onOpenItem: (CatalogItem, List<CatalogItem>) -> Unit,
     onTogglePin: (CatalogItem) -> Unit,
     onToggleCollected: (CatalogItem) -> Unit,
@@ -59,8 +62,27 @@ fun CollectionPivot(
     var showAlphabet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val artists = library.collected(ItemKind.Artist)
-        .sortedBy { it.title.lowercase() }
+    val mergedHearts = app.zenta.SyncLogic.mergedHearts(
+        library.hearts,
+        account.lovedIds,
+    )
+    val artists = app.zenta.SyncLogic.mergeCollection(
+        library.collected(ItemKind.Artist),
+        account.artists,
+    ).sortedBy { it.title.lowercase() }
+    val albums = app.zenta.SyncLogic.mergeCollection(
+        library.collected(ItemKind.Album),
+        account.albums,
+    )
+    val songs = app.zenta.SyncLogic.mergeCollection(
+        library.collected(ItemKind.Song),
+        account.hearts + account.songs,
+    )
+    val playlists = app.zenta.SyncLogic.mergeCollection(
+        library.collected(ItemKind.Playlist),
+        account.playlists,
+    )
+    val heartSongs = songs.filter { mergedHearts[it.id] == HeartState.Love }
     val letterIndex = remember(artists) {
         val map = mutableMapOf<String, Int>()
         var index = 0
@@ -80,6 +102,23 @@ fun CollectionPivot(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            item {
+                Text(
+                    app.zenta.SyncLogic.staleLabel(
+                        signedIn = account.signedIn,
+                        lastSyncMs = account.lastSyncMs,
+                        nowMs = System.currentTimeMillis(),
+                        syncing = account.syncing,
+                        failed = account.syncFailed,
+                    ),
+                    color = if (account.syncFailed) accent else ZentaTokens.Dim,
+                    fontFamily = Selawik,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier
+                        .clickable(enabled = account.syncFailed) { onSyncRetry() }
+                        .padding(bottom = 8.dp),
+                )
+            }
             item {
                 Row(
                     Modifier
@@ -117,8 +156,13 @@ fun CollectionPivot(
                         item {
                             EmptyState(
                                 "no artists yet",
-                                "add an artist from discover or an artist " +
-                                    "page and they will line up here, a to z.",
+                                if (account.signedIn) {
+                                    "your youtube music library has no " +
+                                        "artists yet, and none are added here."
+                                } else {
+                                    "sign in from people to sync your " +
+                                        "library, or add an artist from discover."
+                                },
                                 accent,
                             )
                         }
@@ -157,8 +201,7 @@ fun CollectionPivot(
                             )
                         }
                     }
-                    val loved = library.collected(ItemKind.Song)
-                        .filter { library.hearts[it.id] == HeartState.Love }
+                    val loved = heartSongs
                     if (loved.isNotEmpty()) {
                         item { SectionLabel("hearts") }
                         items(loved, key = { "heart-${it.id}" }) { song ->
@@ -176,7 +219,6 @@ fun CollectionPivot(
                     }
                 }
                 "albums" -> {
-                    val albums = library.collected(ItemKind.Album)
                     if (albums.isEmpty()) {
                         item {
                             EmptyState(
@@ -211,7 +253,6 @@ fun CollectionPivot(
                     }
                 }
                 "songs" -> {
-                    val songs = library.collected(ItemKind.Song)
                     item { SectionLabel("all songs") }
                     if (songs.isEmpty()) {
                         item {
@@ -229,7 +270,7 @@ fun CollectionPivot(
                             accent = accent,
                             pinned = library.isPinned(song),
                             collected = true,
-                            loved = library.hearts[song.id] == HeartState.Love,
+                            loved = mergedHearts[song.id] == HeartState.Love,
                             onClick = { onOpenItem(song, songs) },
                             onTogglePin = { onTogglePin(song) },
                             onToggleCollected = { onToggleCollected(song) },
@@ -237,7 +278,6 @@ fun CollectionPivot(
                     }
                 }
                 "playlists" -> {
-                    val playlists = library.collected(ItemKind.Playlist)
                     item { SectionLabel("your playlists") }
                     if (playlists.isEmpty()) {
                         item {
@@ -260,6 +300,36 @@ fun CollectionPivot(
                             onToggleCollected = {
                                 onToggleCollected(playlist)
                             },
+                        )
+                    }
+                }
+                "hearts" -> {
+                    item { SectionLabel("hearts") }
+                    if (heartSongs.isEmpty()) {
+                        item {
+                            EmptyState(
+                                "no hearts yet",
+                                if (account.signedIn) {
+                                    "songs you love here or like on " +
+                                        "youtube music will gather here."
+                                } else {
+                                    "love a song while it plays, or " +
+                                        "sign in to sync your liked songs."
+                                },
+                                accent,
+                            )
+                        }
+                    }
+                    items(heartSongs, key = { "hearts-${it.id}" }) { song ->
+                        CatalogRow(
+                            item = song,
+                            accent = accent,
+                            pinned = library.isPinned(song),
+                            collected = true,
+                            loved = true,
+                            onClick = { onOpenItem(song, heartSongs) },
+                            onTogglePin = { onTogglePin(song) },
+                            onToggleCollected = { onToggleCollected(song) },
                         )
                     }
                 }

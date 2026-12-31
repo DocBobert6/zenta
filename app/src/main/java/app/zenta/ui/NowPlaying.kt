@@ -81,7 +81,7 @@ fun NowPlayingLayer(
     hearts: List<HeartState>,
     currentTrack: Int,
     panel: String,
-    lyrics: List<String>?,
+    lyrics: app.zenta.LyricsResult?,
     error: String?,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -189,8 +189,7 @@ private fun NpArtHeader(track: Track, onClose: () -> Unit, modifier: Modifier) {
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(16.dp)
+                .padding(top = 28.dp, end = 28.dp)
                 .size(52.dp)
                 .shadow(14.dp, CircleShape)
                 .clip(CircleShape)
@@ -273,7 +272,7 @@ private fun NpSheet(
     hearts: List<HeartState>,
     currentTrack: Int,
     panel: String,
-    lyrics: List<String>?,
+    lyrics: app.zenta.LyricsResult?,
     error: String?,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -289,11 +288,19 @@ private fun NpSheet(
 ) {
     val progressFraction =
         (elapsedSeconds / durationSeconds.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val litLyric = lyrics?.let { lines ->
-        lines.getOrElse(
-            (progressFraction * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0)),
-        ) { track.litLyric }
-    } ?: track.litLyric
+    // Lit line from real timestamps when timed; plain lyrics
+    // show no fake progress line.
+    val litLyric = lyrics?.let { result ->
+        if (result.isTimed) {
+            val index = app.zenta.LyricsLogic.litIndex(
+                result.timed,
+                (elapsedSeconds * 1000).toLong(),
+            )
+            result.timed.getOrNull(index)?.text ?: ""
+        } else {
+            ""
+        }
+    } ?: 
     val sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
     Column(
         modifier
@@ -396,7 +403,7 @@ private fun NpSheet(
         Box(Modifier.weight(1f)) {
             NpPanel(
                 panel, track, tracks, accent, hearts, currentTrack, playing,
-                lyrics, progressFraction, onJumpTrack,
+                lyrics, elapsedSeconds, onJumpTrack,
             )
         }
     }

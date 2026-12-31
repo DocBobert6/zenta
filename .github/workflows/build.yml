@@ -58,19 +58,27 @@ jobs:
       - name: Prepare APK name
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/Zenta-0.1.0-alpha.5.apk
+          cp app/build/outputs/apk/release/*.apk dist/Zenta-0.1.0-alpha.6.apk
           ls -lh dist
-          sha256sum dist/Zenta-0.1.0-alpha.5.apk
+          sha256sum dist/Zenta-0.1.0-alpha.6.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zenta-0.1.0-alpha.5-apk
-          path: dist/Zenta-0.1.0-alpha.5.apk
+          name: zenta-0.1.0-alpha.6-apk
+          path: dist/Zenta-0.1.0-alpha.6.apk
+
+      - name: Upload Room schemas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zenta-room-schemas
+          path: app/schemas
+          if-no-files-found: ignore
 
       - name: Publish GitHub release (tag builds)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Zenta-0.1.0-alpha.5.apk
+          files: dist/Zenta-0.1.0-alpha.6.apk
           body_path: RELEASE_NOTES.md
