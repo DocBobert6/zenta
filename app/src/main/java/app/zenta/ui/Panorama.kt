@@ -1,5 +1,12 @@
 package app.zenta.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,8 +26,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,10 +41,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.zenta.FakeData
+import app.zenta.PlayerLogic
+import app.zenta.next
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -45,16 +59,79 @@ private val PivotNames = listOf("quickplay", "collection", "discover", "channels
 // pager owns horizontal gestures; each pivot's list owns vertical.
 @Composable
 fun ZentaApp() {
-    var accentMode by remember { mutableStateOf("adaptive") }
-    var currentTrack by remember { mutableIntStateOf(0) }
-    var showBuildNote by remember { mutableStateOf(false) }
-    val accent = if (accentMode == "signature") {
-        ZentaTokens.Magenta
-    } else {
-        FakeData.tracks[currentTrack].accent
+    val context = LocalContext.current
+    // Accent choice persists across restarts. SharedPreferences keeps
+    // this build dependency-free; settings storage is revisited when
+    // real settings arrive.
+    val prefs = remember {
+        context.getSharedPreferences("zenta-settings", android.content.Context.MODE_PRIVATE)
     }
+    var accentMode by remember {
+        mutableStateOf(prefs.getString("accent-mode", "adaptive") ?: "adaptive")
+    }
+    var currentTrack by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(true) }
+    var elapsedSeconds by remember { mutableFloatStateOf(47f) }
+    var shuffle by remember { mutableStateOf(false) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
+    var npPanel by remember { mutableStateOf("lyrics") }
+    val hearts = remember {
+        mutableStateListOf(*FakeData.tracks.map { it.heart }.toTypedArray())
+    }
+    val targetAccent = PlayerLogic.accentFor(
+        accentMode,
+        FakeData.tracks[currentTrack].accent,
+    )
+    val accent by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = tween(durationMillis = 400),
+        label = "accent",
+    )
     val pagerState = rememberPagerState(pageCount = { PivotNames.size })
     val scope = rememberCoroutineScope()
+
+    fun setAccentMode(mode: String) {
+        accentMode = mode
+        prefs.edit().putString("accent-mode", mode).apply()
+    }
+    fun jumpToTrack(index: Int) {
+        currentTrack = PlayerLogic.wrap(index, FakeData.tracks.size)
+        elapsedSeconds = 0f
+        playing = true
+    }
+    fun selectTrack(index: Int) {
+        // As in the mockup, tapping any tile or row selects its track
+        // and opens the now-playing layer.
+        jumpToTrack(index)
+        nowPlayingOpen = true
+    }
+    fun nextTrack() {
+        val pick = (0 until FakeData.tracks.size).random()
+        jumpToTrack(
+            PlayerLogic.nextIndex(currentTrack, FakeData.tracks.size, shuffle, pick),
+        )
+    }
+    fun previousTrack() {
+        if (PlayerLogic.previousRestarts(elapsedSeconds)) {
+            elapsedSeconds = 0f
+        } else {
+            jumpToTrack(PlayerLogic.previousIndex(currentTrack, FakeData.tracks.size))
+        }
+    }
+
+    // Simulated playback clock on sample data: progress advances while
+    // playing and rolls into the next track at the end. No audio yet.
+    LaunchedEffect(playing, currentTrack) {
+        while (playing) {
+            delay(500)
+            elapsedSeconds += 0.5f
+            if (elapsedSeconds >= FakeData.tracks[currentTrack].durationSeconds) {
+                nextTrack()
+                break
+            }
+        }
+    }
+    BackHandler(enabled = nowPlayingOpen) { nowPlayingOpen = false }
 
     Box(
         Modifier
@@ -96,11 +173,17 @@ fun ZentaApp() {
                             .padding(bottom = 20.dp),
                     )
                     when (page) {
-                        0 -> QuickplayPivot(accent, currentTrack) { currentTrack = it }
-                        1 -> CollectionPivot(accent) { currentTrack = it }
-                        2 -> DiscoverPivot(accent) { currentTrack = it }
-                        3 -> ChannelsPivot(accent) { currentTrack = it }
-                        else -> PeoplePivot(accent, accentMode, currentTrack) { accentMode = it }
+                        0 -> QuickplayPivot(
+                            accent, currentTrack, playing, hearts,
+                            onSelectTrack = { selectTrack(it) },
+                            onOpenNowPlaying = { nowPlayingOpen = true },
+                        )
+                        1 -> CollectionPivot(accent, hearts) { selectTrack(it) }
+                        2 -> DiscoverPivot(accent) { selectTrack(it) }
+                        3 -> ChannelsPivot(accent) { selectTrack(it) }
+                        else -> PeoplePivot(accent, accentMode, currentTrack) {
+                            setAccentMode(it)
+                        }
                     }
                 }
             }
@@ -145,7 +228,9 @@ fun ZentaApp() {
                     .clip(CircleShape)
                     .background(Color(0x9E121214))
                     .clickable {
-                        accentMode = if (accentMode == "adaptive") "signature" else "adaptive"
+                        setAccentMode(
+                            if (accentMode == "adaptive") "signature" else "adaptive",
+                        )
                     }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
             )
@@ -157,25 +242,49 @@ fun ZentaApp() {
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (showBuildNote) {
-                Text(
-                    "now playing arrives in build 2",
-                    color = Color.Black,
-                    fontFamily = Selawik,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accent)
-                        .clickable { showBuildNote = false }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                Spacer(Modifier.size(12.dp))
-            }
             MiniPlayer(
                 track = FakeData.tracks[currentTrack],
                 accent = accent,
-                onTap = { showBuildNote = !showBuildNote },
+                playing = playing,
+                elapsedSeconds = elapsedSeconds,
+                onTap = { nowPlayingOpen = true },
+                onTogglePlay = { playing = !playing },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = nowPlayingOpen,
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 520),
+                initialOffsetY = { it },
+            ),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 420),
+                targetOffsetY = { it },
+            ) + fadeOut(animationSpec = tween(durationMillis = 420)),
+        ) {
+            NowPlayingLayer(
+                track = FakeData.tracks[currentTrack],
+                accent = accent,
+                playing = playing,
+                elapsedSeconds = elapsedSeconds,
+                shuffle = shuffle,
+                heart = hearts[currentTrack],
+                hearts = hearts,
+                currentTrack = currentTrack,
+                panel = npPanel,
+                onClose = { nowPlayingOpen = false },
+                onTogglePlay = { playing = !playing },
+                onNext = { nextTrack() },
+                onPrevious = { previousTrack() },
+                onShuffle = { shuffle = !shuffle },
+                onHeart = { hearts[currentTrack] = hearts[currentTrack].next() },
+                onPanel = { npPanel = it },
+                onSeek = { fraction ->
+                    elapsedSeconds =
+                        fraction * FakeData.tracks[currentTrack].durationSeconds
+                },
+                onJumpTrack = { jumpToTrack(it) },
             )
         }
     }

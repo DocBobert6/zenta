@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.zenta.FakeData
+import app.zenta.HeartState
 import kotlinx.coroutines.launch
 
 private val SubPivots = listOf("artists", "albums", "songs", "playlists", "genres")
@@ -42,6 +43,7 @@ private val SubPivots = listOf("artists", "albums", "songs", "playlists", "genre
 @Composable
 fun CollectionPivot(
     accent: Color,
+    hearts: List<HeartState>,
     onSelectTrack: (Int) -> Unit,
 ) {
     var sub by remember { mutableStateOf("artists") }
@@ -125,7 +127,9 @@ fun CollectionPivot(
                         }
                     }
                     item { SectionLabel("hearts") }
-                    items(listOf(0, 1, 3)) { index ->
+                    items(
+                        FakeData.tracks.indices.filter { hearts[it] == HeartState.Love },
+                    ) { index ->
                         TrackRow(FakeData.tracks[index], "", true) { onSelectTrack(index) }
                     }
                 }
@@ -152,7 +156,7 @@ fun CollectionPivot(
                         TrackRow(
                             track,
                             FakeData.formatDuration(track.durationSeconds),
-                            track.loved,
+                            hearts[index] == HeartState.Love,
                         ) { onSelectTrack(index) }
                     }
                 }

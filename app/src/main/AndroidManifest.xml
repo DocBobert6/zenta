@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Build 1 is a fake-data shell: no INTERNET permission until the
+    <!-- Phase 0 is a fake-data shell: no INTERNET permission until the
          playback phase earns it. -->
     <application
         android:allowBackup="true"

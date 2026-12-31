@@ -7,9 +7,13 @@ that follows the artwork with signature magenta as identity.
 
 ## Status
 
-0.1.0-alpha.1 is the Phase 0 shell: panorama, all five pivots, and the
-floating mini-player on sample data. It does not play music yet — no
-network, no sign-in, no audio. Playback is the next phase.
+0.1.0-alpha.2 is the Phase 0 shell with its now-playing layer:
+panorama, all five pivots, floating mini-player, and a full-bleed
+now-playing sheet (drifting type, circular transport, tri-state
+heart, lyrics / queue / mixview / artist pills) on sample data.
+Playback is simulated — progress advances and tracks roll over, but
+there is no audio yet, no network, and no sign-in. Real playback is
+the next phase.
 
 - Package: `app.zenta`
 - Minimum Android: 10 (API 29)

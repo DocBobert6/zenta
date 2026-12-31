@@ -35,13 +35,17 @@ import androidx.compose.ui.unit.sp
 import app.zenta.Track
 import kotlin.math.sin
 
-// Floating rounded acrylic mini-player. Fake playback state in the
-// shell build; tapping it says plainly that now playing is next.
+// Floating rounded acrylic mini-player. Tapping it opens the
+// now-playing layer; the circular button toggles simulated playback
+// without opening it, as in the mockup.
 @Composable
 fun MiniPlayer(
     track: Track,
     accent: Color,
+    playing: Boolean,
+    elapsedSeconds: Float,
     onTap: () -> Unit,
+    onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -75,23 +79,24 @@ fun MiniPlayer(
                 )
                 Text(
                     track.artist,
-                    color = ZentaTokens.Dim,
+                    color = accent,
                     fontFamily = Selawik,
                     fontSize = 13.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            EqBars(accent)
+            EqBars(accent, playing)
             Spacer(Modifier.width(14.dp))
             Box(
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(accent),
+                    .background(accent)
+                    .clickable { onTogglePlay() },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("❚❚", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                PlayPauseIcon(playing, Color.Black, 20.dp)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -104,7 +109,7 @@ fun MiniPlayer(
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(47f / track.durationSeconds.toFloat())
+                    .fillMaxWidth((elapsedSeconds / track.durationSeconds.toFloat()).coerceIn(0f, 1f))
                     .height(4.dp)
                     .clip(CircleShape)
                     .background(accent),
@@ -114,7 +119,7 @@ fun MiniPlayer(
 }
 
 @Composable
-private fun EqBars(accent: Color) {
+private fun EqBars(accent: Color, playing: Boolean) {
     val transition = rememberInfiniteTransition(label = "eq")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -131,7 +136,11 @@ private fun EqBars(accent: Color) {
         modifier = Modifier.height(20.dp),
     ) {
         for (i in 0 until 4) {
-            val fraction = 0.35f + 0.65f * (0.5f + 0.5f * sin(phase + i * 1.4f))
+            val fraction = if (playing) {
+                0.35f + 0.65f * (0.5f + 0.5f * sin(phase + i * 1.4f))
+            } else {
+                0.30f
+            }
             Box(
                 Modifier
                     .width(4.dp)

@@ -1,0 +1,588 @@
+package app.zenta.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.zenta.FakeData
+import app.zenta.HeartState
+import app.zenta.Track
+import app.zenta.heartCaption
+import kotlin.math.roundToInt
+
+// Now-playing layer over the panorama, matching the approved mockup:
+// full-bleed generated artwork with oversized drifting artist type,
+// then a rounded acrylic sheet carrying song, lyric, progress,
+// circular transport and the lyrics/queue/mixview/artist pills.
+// Playback is simulated on sample data in this build.
+@Composable
+fun NowPlayingLayer(
+    track: Track,
+    accent: Color,
+    playing: Boolean,
+    elapsedSeconds: Float,
+    shuffle: Boolean,
+    heart: HeartState,
+    hearts: List<HeartState>,
+    currentTrack: Int,
+    panel: String,
+    onClose: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onShuffle: () -> Unit,
+    onHeart: () -> Unit,
+    onPanel: (String) -> Unit,
+    onSeek: (Float) -> Unit,
+    onJumpTrack: (Int) -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(ZentaTokens.Canvas),
+    ) {
+        NpArtHeader(
+            track = track,
+            onClose = onClose,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.38f),
+        )
+        NpSheet(
+            track = track,
+            accent = accent,
+            playing = playing,
+            elapsedSeconds = elapsedSeconds,
+            shuffle = shuffle,
+            heart = heart,
+            hearts = hearts,
+            currentTrack = currentTrack,
+            panel = panel,
+            onTogglePlay = onTogglePlay,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onShuffle = onShuffle,
+            onHeart = onHeart,
+            onPanel = onPanel,
+            onSeek = onSeek,
+            onJumpTrack = onJumpTrack,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.68f),
+        )
+    }
+}
+
+@Composable
+private fun NpArtHeader(track: Track, onClose: () -> Unit, modifier: Modifier) {
+    var dragTotal by remember { mutableFloatStateOf(0f) }
+    BoxWithConstraints(
+        modifier.pointerInput(Unit) {
+            detectVerticalDragGestures(
+                onDragStart = { dragTotal = 0f },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    dragTotal += dragAmount
+                },
+                onDragEnd = {
+                    // Swipe down on the artwork dismisses the layer;
+                    // the sheet's own lists keep vertical gestures.
+                    if (dragTotal > 140f) onClose()
+                    dragTotal = 0f
+                },
+            )
+        },
+    ) {
+        Artwork(
+            art = track.art,
+            pattern = track.pattern,
+            glyph = track.glyph,
+            modifier = Modifier.fillMaxSize(),
+            radius = 0.dp,
+            glyphSize = 340,
+        )
+        DriftingArtist(track.artist, maxWidth.value)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.22f),
+                        0.35f to Color.Transparent,
+                        0.52f to Color.Transparent,
+                        0.99f to Color.Black.copy(alpha = 0.72f),
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp)
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color(0x6B0C0C0E))
+                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                .clickable { onClose() }
+                .semantics { contentDescription = "Close now playing" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "⌄",
+                color = ZentaTokens.Ink,
+                fontFamily = Selawik,
+                fontWeight = FontWeight.Light,
+                fontSize = 26.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DriftingArtist(artist: String, widthDp: Float) {
+    val transition = rememberInfiniteTransition(label = "drift")
+    val fraction by transition.animateFloat(
+        initialValue = 0.04f,
+        targetValue = -0.46f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "drift-x",
+    )
+    Text(
+        text = artist,
+        color = Color.White.copy(alpha = 0.95f),
+        fontFamily = Selawik,
+        fontWeight = FontWeight.Light,
+        fontSize = 104.sp,
+        lineHeight = 104.sp,
+        letterSpacing = (-4).sp,
+        maxLines = 1,
+        softWrap = false,
+        style = androidx.compose.ui.text.TextStyle(
+            shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 26f),
+        ),
+        modifier = Modifier.offset {
+            IntOffset((widthDp * fraction * density).roundToInt(), (widthDp * 0.10f * density).roundToInt())
+        },
+    )
+}
+
+@Composable
+private fun NpSheet(
+    track: Track,
+    accent: Color,
+    playing: Boolean,
+    elapsedSeconds: Float,
+    shuffle: Boolean,
+    heart: HeartState,
+    hearts: List<HeartState>,
+    currentTrack: Int,
+    panel: String,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onShuffle: () -> Unit,
+    onHeart: () -> Unit,
+    onPanel: (String) -> Unit,
+    onSeek: (Float) -> Unit,
+    onJumpTrack: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+    Column(
+        modifier
+            .clip(sheetShape)
+            .background(Color(0xF0111013))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), sheetShape)
+            .padding(start = 23.dp, end = 23.dp, top = 21.dp),
+    ) {
+        Text(
+            track.title,
+            color = ZentaTokens.Ink,
+            fontFamily = Selawik,
+            fontWeight = FontWeight.Light,
+            fontSize = 34.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-0.5).sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            track.artist,
+            color = accent,
+            fontFamily = Selawik,
+            fontWeight = FontWeight.Normal,
+            fontSize = 20.sp,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+        Text(
+            "${track.album} · ${track.year}",
+            color = ZentaTokens.Dim,
+            fontFamily = Selawik,
+            fontSize = 14.sp,
+        )
+        Text(
+            track.litLyric,
+            color = accent,
+            fontFamily = Selawik,
+            fontWeight = FontWeight.Light,
+            fontSize = 19.sp,
+            lineHeight = 27.sp,
+            modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+        )
+        NpProgress(track, accent, elapsedSeconds, onSeek)
+        TransportRow(
+            accent = accent,
+            playing = playing,
+            shuffle = shuffle,
+            heart = heart,
+            onTogglePlay = onTogglePlay,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onShuffle = onShuffle,
+            onHeart = onHeart,
+        )
+        Text(
+            heartCaption(heart),
+            color = ZentaTokens.Dim,
+            fontFamily = Selawik,
+            fontSize = 12.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 1.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        NpPillRow(panel, accent, onPanel)
+        Box(Modifier.weight(1f)) {
+            NpPanel(panel, track, accent, hearts, currentTrack, playing, onJumpTrack)
+        }
+    }
+}
+
+@Composable
+private fun NpProgress(
+    track: Track,
+    accent: Color,
+    elapsedSeconds: Float,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = (elapsedSeconds / track.durationSeconds.toFloat()).coerceIn(0f, 1f)
+    Column(Modifier.padding(top = 13.dp)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(track.durationSeconds) {
+                    detectTapGestures { offset ->
+                        onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+                .semantics { contentDescription = "Seek" },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.20f)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Box(
+                Modifier
+                    .offset(x = (maxWidth * fraction) - 8.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(4.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                FakeData.formatDuration(elapsedSeconds.toInt()),
+                color = ZentaTokens.Dim,
+                fontFamily = Selawik,
+                fontSize = 12.5.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                FakeData.formatDuration(track.durationSeconds),
+                color = ZentaTokens.Dim,
+                fontFamily = Selawik,
+                fontSize = 12.5.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransportRow(
+    accent: Color,
+    playing: Boolean,
+    shuffle: Boolean,
+    heart: HeartState,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onShuffle: () -> Unit,
+    onHeart: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 11.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TransportButton("Heart rating: ${heart.name.lowercase()}. Tap to change.", onHeart) {
+            HeartIcon(heart)
+        }
+        TransportButton("Previous track", onPrevious) { SkipIcon(previous = true) }
+        Box(
+            Modifier
+                .size(74.dp)
+                .clip(CircleShape)
+                .background(accent)
+                .clickable { onTogglePlay() }
+                .semantics { contentDescription = if (playing) "Pause" else "Play" },
+            contentAlignment = Alignment.Center,
+        ) {
+            PlayPauseIcon(playing, Color.Black, 34.dp)
+        }
+        TransportButton("Next track", onNext) { SkipIcon(previous = false) }
+        TransportButton("Shuffle", onShuffle) {
+            Box(contentAlignment = Alignment.Center) {
+                ShuffleIcon(if (shuffle) accent else ZentaTokens.Ink)
+                if (shuffle) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = 10.dp)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransportButton(
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.07f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .clickable { onClick() }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun PlayPauseIcon(playing: Boolean, color: Color, size: androidx.compose.ui.unit.Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        if (playing) {
+            val barWidth = w * 0.17f
+            val gap = w * 0.14f
+            val left = (w - barWidth * 2 - gap) / 2f
+            drawRect(color, Offset(left, h * 0.16f), androidx.compose.ui.geometry.Size(barWidth, h * 0.68f))
+            drawRect(color, Offset(left + barWidth + gap, h * 0.16f), androidx.compose.ui.geometry.Size(barWidth, h * 0.68f))
+        } else {
+            val path = Path().apply {
+                moveTo(w * 0.30f, h * 0.16f)
+                lineTo(w * 0.82f, h * 0.50f)
+                lineTo(w * 0.30f, h * 0.84f)
+                close()
+            }
+            drawPath(path, color)
+        }
+    }
+}
+
+@Composable
+private fun SkipIcon(previous: Boolean) {
+    Canvas(Modifier.size(30.dp)) {
+        val w = size.width
+        val h = size.height
+        if (previous) {
+            drawRect(Color.White, Offset(w * 0.16f, h * 0.16f), androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.68f))
+            val path = Path().apply {
+                moveTo(w * 0.84f, h * 0.16f)
+                lineTo(w * 0.84f, h * 0.84f)
+                lineTo(w * 0.36f, h * 0.50f)
+                close()
+            }
+            drawPath(path, Color.White)
+        } else {
+            drawRect(Color.White, Offset(w * 0.73f, h * 0.16f), androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.68f))
+            val path = Path().apply {
+                moveTo(w * 0.16f, h * 0.16f)
+                lineTo(w * 0.16f, h * 0.84f)
+                lineTo(w * 0.64f, h * 0.50f)
+                close()
+            }
+            drawPath(path, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ShuffleIcon(color: Color) {
+    Canvas(Modifier.size(27.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(color, Offset(w * x1, h * y1), Offset(w * x2, h * y2), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        }
+        line(0.08f, 0.28f, 0.26f, 0.28f)
+        line(0.26f, 0.28f, 0.68f, 0.72f)
+        line(0.68f, 0.72f, 0.88f, 0.72f)
+        line(0.08f, 0.72f, 0.26f, 0.72f)
+        line(0.26f, 0.72f, 0.42f, 0.56f)
+        line(0.58f, 0.44f, 0.68f, 0.28f)
+        line(0.68f, 0.28f, 0.88f, 0.28f)
+        line(0.78f, 0.16f, 0.90f, 0.28f)
+        line(0.78f, 0.40f, 0.90f, 0.28f)
+        line(0.78f, 0.60f, 0.90f, 0.72f)
+        line(0.78f, 0.84f, 0.90f, 0.72f)
+    }
+}
+
+@Composable
+private fun HeartIcon(state: HeartState) {
+    Canvas(Modifier.size(30.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.50f, h * 0.88f)
+            cubicTo(w * 0.18f, h * 0.66f, w * 0.06f, h * 0.48f, w * 0.10f, h * 0.32f)
+            cubicTo(w * 0.14f, h * 0.16f, w * 0.34f, h * 0.12f, w * 0.50f, h * 0.30f)
+            cubicTo(w * 0.66f, h * 0.12f, w * 0.86f, h * 0.16f, w * 0.90f, h * 0.32f)
+            cubicTo(w * 0.94f, h * 0.48f, w * 0.82f, h * 0.66f, w * 0.50f, h * 0.88f)
+            close()
+        }
+        when (state) {
+            HeartState.Love -> {
+                drawPath(path, ZentaTokens.Magenta)
+                drawPath(path, ZentaTokens.Magenta, style = Stroke(width = w * 0.06f, join = StrokeJoin.Round))
+            }
+            HeartState.Broken -> {
+                drawPath(path, Color.White.copy(alpha = 0.25f))
+                drawPath(path, Color.White.copy(alpha = 0.40f), style = Stroke(width = w * 0.06f, join = StrokeJoin.Round))
+                val crack = Path().apply {
+                    moveTo(w * 0.50f, h * 0.24f)
+                    lineTo(w * 0.44f, h * 0.42f)
+                    lineTo(w * 0.54f, h * 0.52f)
+                    lineTo(w * 0.46f, h * 0.68f)
+                    lineTo(w * 0.52f, h * 0.80f)
+                }
+                drawPath(crack, Color.Black, style = Stroke(width = w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            HeartState.Neutral -> {
+                drawPath(path, Color.White, style = Stroke(width = w * 0.06f, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NpPillRow(panel: String, accent: Color, onPanel: (String) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        listOf("lyrics", "queue", "mixview", "artist").forEach { name ->
+            val selected = name == panel
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) accent else Color.Transparent)
+                    .clickable { onPanel(name) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    name,
+                    color = if (selected) Color.Black else ZentaTokens.Faint,
+                    fontFamily = Selawik,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Light,
+                    fontSize = 18.sp,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(2.dp))
+}

@@ -29,12 +29,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.zenta.ArtPattern
 import app.zenta.FakeData
+import app.zenta.HeartState
 
 @Composable
 fun QuickplayPivot(
     accent: Color,
     currentTrack: Int,
+    playing: Boolean,
+    hearts: List<HeartState>,
     onSelectTrack: (Int) -> Unit,
+    onOpenNowPlaying: () -> Unit,
 ) {
     val track = FakeData.tracks[currentTrack]
     LazyColumn(Modifier.fillMaxSize()) {
@@ -45,7 +49,7 @@ fun QuickplayPivot(
                     .fillMaxWidth()
                     .height(172.dp)
                     .clip(RoundedCornerShape(ZentaTokens.TileRadius))
-                    .clickable { onSelectTrack(currentTrack) },
+                    .clickable { onOpenNowPlaying() },
             ) {
                 Artwork(track.art, track.pattern, track.glyph, Modifier.fillMaxSize(), glyphSize = 150)
                 Box(
@@ -64,7 +68,7 @@ fun QuickplayPivot(
                         .padding(18.dp),
                 ) {
                     Text(
-                        "▶ playing",
+                        if (playing) "▶ playing" else "❚❚ paused",
                         color = Color.White,
                         fontFamily = Selawik,
                         fontWeight = FontWeight.Bold,
@@ -120,8 +124,12 @@ fun QuickplayPivot(
             )
             SectionLabel("history")
         }
-        items(listOf(Triple(1, "2h", true), Triple(3, "5h", true), Triple(2, "yesterday", false))) { entry ->
-            TrackRow(FakeData.tracks[entry.first], entry.second, entry.third) {
+        items(listOf(1 to "2h", 3 to "5h", 2 to "yesterday")) { entry ->
+            TrackRow(
+                FakeData.tracks[entry.first],
+                entry.second,
+                hearts[entry.first] == HeartState.Love,
+            ) {
                 onSelectTrack(entry.first)
             }
         }
