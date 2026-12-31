@@ -300,7 +300,7 @@ private fun NpSheet(
         } else {
             ""
         }
-    } ?: 
+    } ?: ""
     val sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
     Column(
         modifier
