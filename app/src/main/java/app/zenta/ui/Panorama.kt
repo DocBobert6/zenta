@@ -112,6 +112,12 @@ fun ZentaApp() {
     // notification and lock screen use.
     var controller by remember { mutableStateOf<MediaController?>(null) }
     DisposableEffect(context) {
+        // Robolectric delivers a null component name to the session
+        // connection; the startup gate tests the first frame, not
+        // session binding, so tests skip connecting entirely.
+        if (System.getProperty("zenta.disableNetwork") == "true") {
+            return@DisposableEffect onDispose {}
+        }
         val token = SessionToken(
             context,
             ComponentName(context, PlaybackService::class.java),
