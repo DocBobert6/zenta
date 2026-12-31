@@ -15,8 +15,10 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.database.StandaloneDatabaseProvider
-import app.zenta.FakeData
+import app.zenta.CatalogItem
+import app.zenta.Library
 import app.zenta.Track
+import app.zenta.toTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +36,7 @@ import java.io.File
 import java.io.IOException
 
 data class EngineState(
-    val queue: List<Track> = FakeData.tracks,
+    val queue: List<Track> = emptyList(),
     val currentIndex: Int = 0,
     val isPlaying: Boolean = false,
     val buffering: Boolean = false,
@@ -46,7 +48,7 @@ data class EngineState(
     val error: String? = null,
     val diagnostics: DiagnosticsState = DiagnosticsState(),
 ) {
-    val currentTrack: Track get() = queue[currentIndex.coerceIn(0, queue.lastIndex)]
+    val currentTrack: Track? get() = queue.getOrNull(currentIndex)
 }
 
 /**
@@ -75,7 +77,6 @@ object PlaybackEngine {
     private var consecutiveAutoSkips = 0
     private var recoveryJob: Job? = null
     private var preCacheJob: Job? = null
-    private var seedsJob: Job? = null
     private var lyricsCache = mutableMapOf<String, List<String>>()
 
     fun init(context: Context) {
@@ -96,7 +97,7 @@ object PlaybackEngine {
             LeastRecentlyUsedCacheEvictor(PlaybackCache.BOUND_BYTES),
             StandaloneDatabaseProvider(context),
         )
-        restoreResolvedSeeds()
+        Library.init(context)
         startPositionTicker()
         refreshCacheSize()
     }
@@ -115,88 +116,41 @@ object PlaybackEngine {
 
     fun streamFor(videoId: String): ResolvedStream? = streams[videoId]
 
-    // --- Seed resolution -------------------------------------------------
-
-    /** Resolve every seed track to a real song, in the background. */
-    fun ensureSeedsResolved() {
-        // Unit tests set this so CI never makes live YouTube calls.
-        if (System.getProperty("zenta.disableNetwork") == "true") return
-        if (seedsJob?.isActive == true) return
-        if (_state.value.queue.all { it.isReal }) return
-        seedsJob = scope.launch {
-            _state.update { it.copy(resolving = true) }
-            val resolved = _state.value.queue.map { track ->
-                if (track.isReal) {
-                    track
-                } else {
-                    try {
-                        withContext(Dispatchers.IO) { repository.resolveSeed(track) }
-                    } catch (error: Exception) {
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        track
-                    }
-                }
-            }
-            _state.update { it.copy(queue = resolved, resolving = false) }
-            persistResolvedSeeds(resolved)
-        }
-    }
-
-    private fun restoreResolvedSeeds() {
-        val prefs = appContext?.getSharedPreferences("zenta-seeds", Context.MODE_PRIVATE)
-            ?: return
-        val restored = FakeData.tracks.mapIndexed { index, seed ->
-            val videoId = prefs.getString("seed-$index-videoId", null) ?: return@mapIndexed seed
-            seed.copy(
-                title = prefs.getString("seed-$index-title", seed.title) ?: seed.title,
-                artist = prefs.getString("seed-$index-artist", seed.artist) ?: seed.artist,
-                album = prefs.getString("seed-$index-album", seed.album) ?: seed.album,
-                durationSeconds = prefs.getInt("seed-$index-duration", seed.durationSeconds),
-                videoId = videoId,
-                thumbnailUrl = prefs.getString("seed-$index-thumb", null),
-            )
-        }
-        _state.update { it.copy(queue = restored) }
-    }
-
-    private fun persistResolvedSeeds(tracks: List<Track>) {
-        val prefs = appContext?.getSharedPreferences("zenta-seeds", Context.MODE_PRIVATE)
-            ?: return
-        val editor = prefs.edit()
-        tracks.forEachIndexed { index, track ->
-            val videoId = track.videoId ?: return@forEachIndexed
-            editor.putString("seed-$index-videoId", videoId)
-            editor.putString("seed-$index-title", track.title)
-            editor.putString("seed-$index-artist", track.artist)
-            editor.putString("seed-$index-album", track.album)
-            editor.putInt("seed-$index-duration", track.durationSeconds)
-            editor.putString("seed-$index-thumb", track.thumbnailUrl)
-        }
-        editor.apply()
-    }
-
     // --- Queue and transport ---------------------------------------------
 
-    /** Play the queue from [index], resolving the track first if needed. */
+    /** Play a list of real songs as the queue, from [index]. */
+    fun playSongs(songs: List<CatalogItem>, index: Int) {
+        val tracks = songs.filter { it.id.isNotBlank() }.map { it.toTrack() }
+        if (tracks.isEmpty()) return
+        _state.update {
+            it.copy(queue = tracks, currentIndex = index.coerceIn(0, tracks.lastIndex))
+        }
+        playQueue(index.coerceIn(0, tracks.lastIndex))
+    }
+
+    /** Play the queue from [index]. Tracks are always real songs. */
     fun playQueue(index: Int) {
+        val queue = _state.value.queue
+        if (index !in queue.indices) return
         recoveryJob?.cancel()
         consecutiveAutoSkips = 0
         networkRetriesUsed = 0
         scope.launch {
             _state.update { it.copy(currentIndex = index, error = null, buffering = true) }
-            val track = ensureTrackReal(index) ?: run {
+            val track = _state.value.queue.getOrNull(index) ?: return@launch
+            val videoId = track.videoId ?: run {
                 _state.update {
                     it.copy(
                         buffering = false,
-                        error = "could not find that song — check the connection and retry",
+                        error = "that song could not be played — try another",
                     )
                 }
                 return@launch
             }
-            renewalsUsed.remove(track.videoId)
-            excludedProfiles.remove(track.videoId)
+            renewalsUsed.remove(videoId)
+            excludedProfiles.remove(videoId)
             val stream = try {
-                resolveStream(track.videoId!!)
+                resolveStream(videoId)
             } catch (failure: StreamFailure) {
                 onTerminalFailure(failure.failure)
                 return@launch
@@ -211,32 +165,18 @@ object PlaybackEngine {
         }
     }
 
+    /** Catalogue access for discover and detail pages. */
+    fun catalogRepository(): MusicRepository = repository
+
     fun retryCurrent() {
         val index = _state.value.currentIndex
-        val videoId = _state.value.currentTrack.videoId
+        val videoId = _state.value.currentTrack?.videoId
         if (videoId != null) {
             renewalsUsed.remove(videoId)
             excludedProfiles.remove(videoId)
             streams.remove(videoId)
         }
         playQueue(index)
-    }
-
-    private suspend fun ensureTrackReal(index: Int): Track? {
-        val track = _state.value.queue[index]
-        if (track.isReal) return track
-        val resolved = try {
-            withContext(Dispatchers.IO) { repository.resolveSeed(track) }
-        } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            track
-        }
-        if (!resolved.isReal) return null
-        _state.update { state ->
-            state.copy(queue = state.queue.mapIndexed { i, t -> if (i == index) resolved else t })
-        }
-        persistResolvedSeeds(_state.value.queue)
-        return resolved
     }
 
     private suspend fun resolveStream(videoId: String): ResolvedStream {
@@ -262,7 +202,7 @@ object PlaybackEngine {
     }
 
     fun mediaItemFor(track: Track): MediaItem {
-        val videoId = track.videoId ?: "seed-${track.title.hashCode()}"
+        val videoId = track.videoId ?: "track-${track.title.hashCode()}"
         val stream = track.videoId?.let { streams[it] }
         val builder = MediaItem.Builder()
             .setMediaId(videoId)
@@ -311,6 +251,13 @@ object PlaybackEngine {
                 _state.update { it.copy(currentIndex = index, error = null) }
             }
             mediaItem?.mediaId?.let { videoId -> streams[videoId]?.let { noteStream(it) } }
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                _state.value.currentTrack?.let { track ->
+                    if (track.videoId != null) {
+                        Library.recordPlay(track.toCatalogItem())
+                    }
+                }
+            }
             preCacheNext()
         }
 
@@ -359,7 +306,7 @@ object PlaybackEngine {
 
     private fun handlePlayerError(error: PlaybackException) {
         val activePlayer = player ?: return
-        val track = _state.value.currentTrack
+        val track = _state.value.currentTrack ?: return
         val videoId = track.videoId ?: return
         val failure = classify(error)
         val positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
@@ -540,7 +487,7 @@ object PlaybackEngine {
                 val position = activePlayer.currentPosition.coerceAtLeast(0L)
                 val duration = activePlayer.duration
                     .takeIf { it != C.TIME_UNSET && it > 0 }
-                    ?: (_state.value.currentTrack.durationSeconds * 1000L)
+                    ?: ((_state.value.currentTrack?.durationSeconds ?: 0) * 1000L)
                 if (position != _state.value.positionMs ||
                     duration != _state.value.durationMs
                 ) {

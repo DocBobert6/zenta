@@ -27,35 +27,58 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.zenta.FakeData
+import app.zenta.LibraryState
+import app.zenta.Track
 
+/**
+ * People: a music card built from real local listening — plays,
+ * hearts and pins the user actually made. Achievements arrive in
+ * the people phase; until then the card says so instead of
+ * inventing numbers.
+ */
 @Composable
 fun PeoplePivot(
     accent: Color,
     accentMode: String,
-    tracks: List<app.zenta.Track>,
-    currentTrack: Int,
+    track: Track?,
+    playing: Boolean,
+    library: LibraryState,
     onAccentMode: (String) -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
-    val track = tracks[currentTrack]
+    val topArtists = library.artistPlays.entries
+        .sortedByDescending { it.value }
+        .take(4)
+    val topCount = topArtists.firstOrNull()?.value ?: 1
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SectionLabel("music card")
-            MusicCard(accent, track.title, track.artist)
+            MusicCard(accent, track, playing, library)
             SectionLabel("top artists")
-            TopArtistBar("days n daze", "1,204 plays", 1.00f, accent)
-            TopArtistBar("the taxpayers", "986 plays", 0.82f, accent)
-            TopArtistBar("apes of the state", "743 plays", 0.62f, accent)
-            TopArtistBar("mischief brew", "611 plays", 0.51f, accent)
-            SectionLabel("power-listener achievements")
-            TileGrid(
-                listOf(
-                    { mod -> AchievementTile("1,000", "days n daze", "plays and counting", mod) },
-                    { mod -> AchievementTile("30", "day streak", "never missed a day", mod) },
-                    { mod -> AchievementTile("386", "heart given", "tri-state, used honestly", mod) },
-                    { mod -> AchievementTile("5", "smart djs", "seeded & saved", mod) },
-                ),
+            if (topArtists.isEmpty()) {
+                EmptyState(
+                    "no top artists yet",
+                    "play a few songs and your most-played artists will " +
+                        "stand here with real counts.",
+                    accent,
+                )
+            } else {
+                topArtists.forEach { entry ->
+                    TopArtistBar(
+                        entry.key,
+                        if (entry.value == 1) "1 play" else "${entry.value} plays",
+                        entry.value.toFloat() / topCount.toFloat(),
+                        accent,
+                    )
+                }
+            }
+            SectionLabel("achievements")
+            EmptyState(
+                "achievements are counting",
+                "your plays, hearts and pins are already being counted " +
+                    "on this device. the badges themselves arrive in a " +
+                    "later build — no invented numbers until then.",
+                accent,
             )
             SectionLabel("accent")
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -82,7 +105,12 @@ fun PeoplePivot(
 }
 
 @Composable
-private fun MusicCard(accent: Color, nowTitle: String, nowArtist: String) {
+private fun MusicCard(
+    accent: Color,
+    track: Track?,
+    playing: Boolean,
+    library: LibraryState,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -125,8 +153,16 @@ private fun MusicCard(accent: Color, nowTitle: String, nowArtist: String) {
                     lineHeight = 38.sp,
                 )
                 Text(
-                    "● listening now · $nowTitle — $nowArtist",
-                    color = ZentaTokens.Dim,
+                    when {
+                        track != null && playing ->
+                            "● listening now · ${track.title} — ${track.artist}"
+                        track != null ->
+                            "❚❚ paused · ${track.title} — ${track.artist}"
+                        library.history.isNotEmpty() ->
+                            "last played · ${library.history.first().item.title}"
+                        else -> "nothing played yet — discover is waiting"
+                    },
+                    color = if (playing) accent else ZentaTokens.Dim,
                     fontFamily = Selawik,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -135,9 +171,9 @@ private fun MusicCard(accent: Color, nowTitle: String, nowArtist: String) {
         }
         Spacer(Modifier.height(22.dp))
         Row(Modifier.fillMaxWidth()) {
-            StatBlock("12,408", "plays", Modifier.weight(1f))
-            StatBlock("386", "hearts", Modifier.weight(1f))
-            StatBlock("7", "achievements", Modifier.weight(1f))
+            StatBlock(library.totalPlays.toString(), "plays", Modifier.weight(1f))
+            StatBlock(library.lovedCount.toString(), "hearts", Modifier.weight(1f))
+            StatBlock(library.pins.size.toString(), "pins", Modifier.weight(1f))
         }
     }
 }
@@ -192,46 +228,11 @@ private fun TopArtistBar(name: String, plays: String, fraction: Float, accent: C
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(fraction)
+                    .fillMaxWidth(fraction.coerceIn(0.04f, 1f))
                     .height(5.dp)
                     .clip(CircleShape)
                     .background(accent),
             )
         }
-    }
-}
-
-@Composable
-private fun AchievementTile(big: String, title: String, sub: String, modifier: Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(ZentaTokens.TileRadius))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(ZentaTokens.TileRadius))
-            .clickable {}
-            .padding(18.dp),
-    ) {
-        Text(
-            big,
-            color = ZentaTokens.Magenta,
-            fontFamily = Selawik,
-            fontWeight = FontWeight.Light,
-            fontSize = 40.sp,
-            lineHeight = 42.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            title,
-            color = ZentaTokens.Ink,
-            fontFamily = Selawik,
-            fontWeight = FontWeight.Normal,
-            fontSize = 19.sp,
-        )
-        Text(
-            sub,
-            color = ZentaTokens.Dim,
-            fontFamily = Selawik,
-            fontSize = 13.sp,
-        )
     }
 }

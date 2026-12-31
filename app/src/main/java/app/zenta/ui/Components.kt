@@ -144,6 +144,7 @@ fun TrackRow(
     track: Track,
     side: String,
     heart: Boolean,
+    accent: Color = ZentaTokens.Magenta,
     onClick: () -> Unit,
 ) {
     Row(
@@ -187,7 +188,7 @@ fun TrackRow(
         if (side.isNotEmpty()) {
             Text(
                 side,
-                color = if (side.startsWith("●")) ZentaTokens.Magenta else ZentaTokens.Faint,
+                color = if (side.startsWith("●")) accent else ZentaTokens.Faint,
                 fontFamily = Selawik,
                 fontSize = 13.sp,
             )
@@ -201,6 +202,7 @@ fun PlainRow(
     title: String,
     sub: String,
     side: String,
+    accent: Color = ZentaTokens.Magenta,
     onClick: () -> Unit,
 ) {
     Row(
@@ -234,7 +236,7 @@ fun PlainRow(
             Text(
                 side,
                 color = when {
-                    side.startsWith("●") -> ZentaTokens.Magenta
+                    side.startsWith("●") -> accent
                     side == "♥" -> ZentaTokens.Magenta
                     else -> ZentaTokens.Faint
                 },
@@ -255,7 +257,6 @@ fun SquareTile(
     title: String,
     sub: String,
     marker: String,
-    markerAccent: Boolean,
     accent: Color,
     modifier: Modifier = Modifier,
     thumbnailUrl: String? = null,
@@ -296,7 +297,7 @@ fun SquareTile(
                     .align(Alignment.TopStart)
                     .padding(12.dp)
                     .clip(CircleShape)
-                    .background(if (markerAccent) accent else ZentaTokens.Magenta)
+                    .background(accent)
                     .padding(horizontal = 11.dp, vertical = 5.dp),
             ) {
                 Text(

@@ -33,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.zenta.FakeData
+import app.zenta.ZentaFormat
 import app.zenta.HeartState
 import app.zenta.PlayerLogic
 import app.zenta.Track
@@ -69,11 +69,11 @@ private fun LyricsPanel(
     lyrics: List<String>?,
     progressFraction: Float,
 ) {
-    val lines = lyrics ?: track.lyrics
-    val litIndex = if (lyrics != null) {
-        (progressFraction * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+    val lines = lyrics ?: emptyList()
+    val litIndex = if (lines.isNotEmpty()) {
+        (progressFraction * lines.size).toInt().coerceIn(0, lines.size - 1)
     } else {
-        track.litLyricIndex
+        -1
     }
     Column(
         Modifier
@@ -81,6 +81,24 @@ private fun LyricsPanel(
             .verticalScroll(rememberScrollState())
             .padding(top = 15.dp, bottom = 34.dp),
     ) {
+        if (lines.isEmpty()) {
+            Text(
+                "no lyrics for this one",
+                color = ZentaTokens.Faint,
+                fontFamily = Selawik,
+                fontWeight = FontWeight.Light,
+                fontSize = 19.sp,
+            )
+            Text(
+                "youtube music has no plain lyrics for this song. " +
+                    "timed lyrics arrive in a later build.",
+                color = ZentaTokens.Dim,
+                fontFamily = Selawik,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         lines.forEachIndexed { index, line ->
             Text(
                 line,
@@ -128,7 +146,8 @@ private fun QueuePanel(
                 TrackRow(
                     tracks[currentTrack],
                     if (playing) "● playing" else "❚❚ paused",
-                    hearts[currentTrack] == HeartState.Love,
+                    hearts.getOrNull(currentTrack) == HeartState.Love,
+                    accent,
                 ) { onJumpTrack(currentTrack) }
             }
             Text(
@@ -145,8 +164,9 @@ private fun QueuePanel(
             val queued = tracks[index]
             TrackRow(
                 queued,
-                FakeData.formatDuration(queued.durationSeconds),
-                hearts[index] == HeartState.Love,
+                ZentaFormat.formatDuration(queued.durationSeconds),
+                hearts.getOrNull(index) == HeartState.Love,
+                accent,
             ) { onJumpTrack(index) }
         }
     }
@@ -159,7 +179,10 @@ private fun MixViewPanel(
     accent: Color,
     onJumpTrack: (Int) -> Unit,
 ) {
-    val others = FakeData.relatedArtists.filter { it != track.artist }.take(5)
+    val others = tracks.map { it.artist }
+        .filter { it.isNotBlank() && it != track.artist }
+        .distinct()
+        .take(5)
     val positions = listOf(
         0.50f to 0.14f,
         0.86f to 0.38f,
@@ -238,7 +261,7 @@ private fun MixViewPanel(
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            "related",
+                            "in this queue",
                             color = ZentaTokens.Dim,
                             fontFamily = Selawik,
                             fontSize = 11.5.sp,
@@ -249,7 +272,13 @@ private fun MixViewPanel(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "tap a related artist to move the web there",
+            if (others.isEmpty()) {
+                "the web grows from your queue — play an album or " +
+                    "playlist and its artists gather here. the full " +
+                    "related-artist web arrives in a later build."
+            } else {
+                "tap an artist from this queue to jump there"
+            },
             color = ZentaTokens.Faint,
             fontFamily = Selawik,
             fontSize = 13.sp,
@@ -268,9 +297,10 @@ private fun ArtistPanel(
     val more = tracks.indices.filter {
         tracks[it].artist == track.artist && it != currentTrack
     }
-    val related = listOf("mischief brew", "apes of the state", "days n daze", "the taxpayers")
-        .filter { it != track.artist }
-        .take(2)
+    val related = tracks.map { it.artist }
+        .filter { it.isNotBlank() && it != track.artist }
+        .distinct()
+        .take(4)
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -278,7 +308,10 @@ private fun ArtistPanel(
     ) {
         item {
             Text(
-                track.bio,
+                track.bio.ifBlank {
+                    "open ${track.artist} from discover for the full " +
+                        "artist page — top songs, albums and related artists."
+                },
                 color = Color.White.copy(alpha = 0.90f),
                 fontFamily = Selawik,
                 fontWeight = FontWeight.Light,
@@ -308,13 +341,13 @@ private fun ArtistPanel(
             val other = tracks[index]
             TrackRow(
                 other,
-                FakeData.formatDuration(other.durationSeconds),
-                hearts[index] == HeartState.Love,
+                ZentaFormat.formatDuration(other.durationSeconds),
+                hearts.getOrNull(index) == HeartState.Love,
             ) { onJumpTrack(index) }
         }
         item {
             Text(
-                "related artists",
+                "also in this queue",
                 color = ZentaTokens.Dim,
                 fontFamily = Selawik,
                 fontWeight = FontWeight.SemiBold,
@@ -322,10 +355,20 @@ private fun ArtistPanel(
                 letterSpacing = 1.3.sp,
                 modifier = Modifier.padding(top = 26.dp, bottom = 6.dp),
             )
+            if (related.isEmpty()) {
+                Text(
+                    "no other artists in this queue yet",
+                    color = ZentaTokens.Faint,
+                    fontFamily = Selawik,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
             related.forEach { artist ->
                 val target = tracks.indexOfFirst { it.artist == artist }
-                val genre = if (artist == "mischief brew") "anarcho-folk" else "folk punk"
-                PlainRow(artist, genre, "") { if (target >= 0) onJumpTrack(target) }
+                PlainRow(artist, "in this queue", "") {
+                    if (target >= 0) onJumpTrack(target)
+                }
             }
         }
     }

@@ -42,14 +42,4 @@ class PlayerLogicTest {
         )
         assertEquals(artworkAccent, PlayerLogic.accentFor("adaptive", artworkAccent))
     }
-
-    @Test
-    fun everyTrackHasLyricsAndBio() {
-        FakeData.tracks.forEach { track ->
-            assertTrue(track.lyrics.isNotEmpty())
-            assertTrue(track.litLyricIndex in track.lyrics.indices)
-            assertTrue(track.litLyric.isNotBlank())
-            assertTrue(track.bio.isNotBlank())
-        }
-    }
 }

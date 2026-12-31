@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.zenta.FakeData
+import app.zenta.ZentaFormat
 import app.zenta.HeartState
 import app.zenta.Track
 import app.zenta.heartCaption
@@ -299,7 +299,8 @@ private fun NpSheet(
             modifier = Modifier.padding(top = 5.dp),
         )
         Text(
-            "${track.album} · ${track.year}",
+            listOf(track.album, track.year)
+                .filter { it.isNotBlank() }.joinToString(" · "),
             color = ZentaTokens.Dim,
             fontFamily = Selawik,
             fontSize = 14.sp,
@@ -425,14 +426,14 @@ private fun NpProgress(
         }
         Row(Modifier.fillMaxWidth()) {
             Text(
-                FakeData.formatDuration(elapsedSeconds.toInt()),
+                ZentaFormat.formatDuration(elapsedSeconds.toInt()),
                 color = ZentaTokens.Dim,
                 fontFamily = Selawik,
                 fontSize = 12.5.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                FakeData.formatDuration(durationSeconds.toInt()),
+                ZentaFormat.formatDuration(durationSeconds.toInt()),
                 color = ZentaTokens.Dim,
                 fontFamily = Selawik,
                 fontSize = 12.5.sp,

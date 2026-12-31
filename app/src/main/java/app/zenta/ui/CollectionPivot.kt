@@ -34,27 +34,48 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.zenta.FakeData
+import app.zenta.CatalogItem
 import app.zenta.HeartState
+import app.zenta.ItemKind
+import app.zenta.LibraryState
+import app.zenta.toTrack
 import kotlinx.coroutines.launch
 
 private val SubPivots = listOf("artists", "albums", "songs", "playlists", "genres")
 
+/**
+ * Collection: only what the user added or loved, stored locally.
+ * Empty shelves say so and point at discover.
+ */
 @Composable
 fun CollectionPivot(
     accent: Color,
-    tracks: List<app.zenta.Track>,
-    hearts: List<HeartState>,
-    onSelectTrack: (Int) -> Unit,
+    library: LibraryState,
+    onOpenItem: (CatalogItem, List<CatalogItem>) -> Unit,
+    onTogglePin: (CatalogItem) -> Unit,
+    onToggleCollected: (CatalogItem) -> Unit,
 ) {
     var sub by remember { mutableStateOf("artists") }
     var showAlphabet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Item index of each letter header in the artists list: the header
-    // row and one artist row per artist, in order.
-    val letterIndex = remember {
-        FakeData.artists.mapIndexed { i, artist -> artist.letter to i * 2 }.toMap()
+    val artists = library.collected(ItemKind.Artist)
+        .sortedBy { it.title.lowercase() }
+    val letterIndex = remember(artists) {
+        val map = mutableMapOf<String, Int>()
+        var index = 0
+        var lastLetter = ""
+        artists.forEach { artist ->
+            val letter = artist.title.trim().firstOrNull()
+                ?.lowercase() ?: "#"
+            if (letter != lastLetter) {
+                map[letter] = index
+                lastLetter = letter
+                index++
+            }
+            index++
+        }
+        map
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -79,7 +100,11 @@ fun CollectionPivot(
                                 name,
                                 color = if (selected) Color.Black else ZentaTokens.Faint,
                                 fontFamily = Selawik,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (selected) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
                                 fontSize = 21.sp,
                             )
                         }
@@ -88,110 +113,165 @@ fun CollectionPivot(
             }
             when (sub) {
                 "artists" -> {
-                    FakeData.artists.forEach { artist ->
-                        item(key = "letter-${artist.letter}") {
-                            Text(
-                                artist.letter,
-                                color = accent,
-                                fontFamily = Selawik,
-                                fontWeight = FontWeight.Light,
-                                fontSize = 44.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { showAlphabet = true }
-                                    .padding(top = 22.dp, bottom = 2.dp, end = 16.dp),
+                    if (artists.isEmpty()) {
+                        item {
+                            EmptyState(
+                                "no artists yet",
+                                "add an artist from discover or an artist " +
+                                    "page and they will line up here, a to z.",
+                                accent,
                             )
                         }
-                        item(key = "artist-${artist.name}") {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onSelectTrack(artist.trackIndex) }
-                                    .padding(vertical = 10.dp),
-                            ) {
+                    }
+                    var lastLetter = ""
+                    artists.forEach { artist ->
+                        val letter = artist.title.trim().firstOrNull()
+                            ?.lowercase() ?: "#"
+                        if (letter != lastLetter) {
+                            lastLetter = letter
+                            item(key = "letter-$letter") {
                                 Text(
-                                    artist.name,
-                                    color = ZentaTokens.Ink,
+                                    letter,
+                                    color = accent,
                                     fontFamily = Selawik,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 30.sp,
-                                    lineHeight = 34.sp,
-                                )
-                                Text(
-                                    artist.meta,
-                                    color = ZentaTokens.Dim,
-                                    fontFamily = Selawik,
-                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Light,
+                                    fontSize = 44.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showAlphabet = true }
+                                        .padding(top = 22.dp, bottom = 2.dp, end = 16.dp),
                                 )
                             }
                         }
+                        item(key = "artist-${artist.id}") {
+                            CatalogRow(
+                                item = artist,
+                                accent = accent,
+                                pinned = library.isPinned(artist),
+                                collected = true,
+                                onClick = { onOpenItem(artist, emptyList()) },
+                                onTogglePin = { onTogglePin(artist) },
+                                onToggleCollected = {
+                                    onToggleCollected(artist)
+                                },
+                            )
+                        }
                     }
-                    item { SectionLabel("hearts") }
-                    items(
-                        tracks.indices.filter { hearts[it] == HeartState.Love },
-                    ) { index ->
-                        TrackRow(tracks[index], "", true) { onSelectTrack(index) }
+                    val loved = library.collected(ItemKind.Song)
+                        .filter { library.hearts[it.id] == HeartState.Love }
+                    if (loved.isNotEmpty()) {
+                        item { SectionLabel("hearts") }
+                        items(loved, key = { "heart-${it.id}" }) { song ->
+                            CatalogRow(
+                                item = song,
+                                accent = accent,
+                                pinned = library.isPinned(song),
+                                collected = true,
+                                loved = true,
+                                onClick = { onOpenItem(song, loved) },
+                                onTogglePin = { onTogglePin(song) },
+                                onToggleCollected = { onToggleCollected(song) },
+                            )
+                        }
                     }
                 }
                 "albums" -> {
-                    item {
-                        Spacer(Modifier.height(14.dp))
-                        TileGrid(
-                            tracks.mapIndexed { index, track ->
-                                { mod: Modifier ->
-                                    SquareTile(
-                                        track.art, track.pattern, track.glyph,
-                                        track.artist, "${track.album} · ${track.year}",
-                                        "", false, accent, mod,
-                                        thumbnailUrl = track.thumbnailUrl,
-                                    ) { onSelectTrack(index) }
-                                }
+                    val albums = library.collected(ItemKind.Album)
+                    if (albums.isEmpty()) {
+                        item {
+                            EmptyState(
+                                "no albums yet",
+                                "add an album from discover and its cover " +
+                                    "will sit here with the rest of your shelf.",
+                                accent,
+                            )
+                        }
+                    } else {
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            TileGrid(
+                                albums.map { album ->
+                                    { mod: Modifier ->
+                                        val tileTrack = album.toTrack()
+                                        SquareTile(
+                                            tileTrack.art,
+                                            tileTrack.pattern,
+                                            tileTrack.glyph,
+                                            album.title,
+                                            album.subtitle,
+                                            "",
+                                            accent,
+                                            mod,
+                                            thumbnailUrl = album.thumbnailUrl,
+                                        ) { onOpenItem(album, emptyList()) }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                "songs" -> {
+                    val songs = library.collected(ItemKind.Song)
+                    item { SectionLabel("all songs") }
+                    if (songs.isEmpty()) {
+                        item {
+                            EmptyState(
+                                "no songs yet",
+                                "add a song from search, or love one while " +
+                                    "it plays, and it will be kept here.",
+                                accent,
+                            )
+                        }
+                    }
+                    items(songs, key = { "song-${it.id}" }) { song ->
+                        CatalogRow(
+                            item = song,
+                            accent = accent,
+                            pinned = library.isPinned(song),
+                            collected = true,
+                            loved = library.hearts[song.id] == HeartState.Love,
+                            onClick = { onOpenItem(song, songs) },
+                            onTogglePin = { onTogglePin(song) },
+                            onToggleCollected = { onToggleCollected(song) },
+                        )
+                    }
+                }
+                "playlists" -> {
+                    val playlists = library.collected(ItemKind.Playlist)
+                    item { SectionLabel("your playlists") }
+                    if (playlists.isEmpty()) {
+                        item {
+                            EmptyState(
+                                "no playlists yet",
+                                "add a playlist from discover and it will " +
+                                    "wait for you here.",
+                                accent,
+                            )
+                        }
+                    }
+                    items(playlists, key = { "playlist-${it.id}" }) { playlist ->
+                        CatalogRow(
+                            item = playlist,
+                            accent = accent,
+                            pinned = library.isPinned(playlist),
+                            collected = true,
+                            onClick = { onOpenItem(playlist, emptyList()) },
+                            onTogglePin = { onTogglePin(playlist) },
+                            onToggleCollected = {
+                                onToggleCollected(playlist)
                             },
                         )
                     }
                 }
-                "songs" -> {
-                    item { SectionLabel("all songs") }
-                    items(tracks.indices.toList()) { index ->
-                        val track = tracks[index]
-                        TrackRow(
-                            track,
-                            FakeData.formatDuration(track.durationSeconds),
-                            hearts[index] == HeartState.Love,
-                        ) { onSelectTrack(index) }
-                    }
-                }
-                "playlists" -> {
-                    item { SectionLabel("your playlists") }
-                    item {
-                        PlainRow("kentucky singalong", "64 songs · updated today", "♥") { onSelectTrack(0) }
-                        PlainRow("work drive", "31 songs", "") { onSelectTrack(1) }
-                        PlainRow("porch at dusk", "48 songs", "") { onSelectTrack(3) }
-                        PlainRow("smart dj — mischief brew seed", "endless · saveable", "● live") { onSelectTrack(2) }
-                    }
-                }
                 else -> {
-                    item { SectionLabel("genres") }
-                    items(FakeData.genres.indices.toList()) { index ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onSelectTrack(index % tracks.size) }
-                                .padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                FakeData.genres[index],
-                                color = ZentaTokens.Ink,
-                                fontFamily = Selawik,
-                                fontWeight = FontWeight.Light,
-                                fontSize = 34.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text("›", color = accent, fontFamily = Selawik, fontSize = 34.sp)
-                        }
+                    item {
+                        EmptyState(
+                            "genres come with your library",
+                            "there is nothing to sort by genre yet. once " +
+                                "your collection grows, genres will gather " +
+                                "here on their own.",
+                            accent,
+                        )
                     }
                 }
             }
@@ -206,7 +286,6 @@ fun CollectionPivot(
                     showAlphabet = false
                     val target = letterIndex[letter]
                     if (target != null) {
-                        // +1 for the sub-pivot header item.
                         scope.launch { listState.animateScrollToItem(target + 1) }
                     }
                 },

@@ -31,7 +31,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,16 +48,17 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import app.zenta.FakeData
+import app.zenta.CatalogItem
 import app.zenta.HeartState
+import app.zenta.ItemKind
+import app.zenta.Library
 import app.zenta.PlayerLogic
-import app.zenta.next
 import app.zenta.playback.PlaybackEngine
 import app.zenta.playback.PlaybackService
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val PivotNames = listOf("quickplay", "collection", "discover", "channels", "people")
+private val PivotNames = listOf("quickplay", "discover", "collection", "channels", "people")
 
 // One continuous panorama: five pivots at 88 percent width, the next
 // header bleeding in cut off, inactive headers at low opacity. The
@@ -75,29 +75,24 @@ fun ZentaApp() {
         mutableStateOf(prefs.getString("accent-mode", "adaptive") ?: "adaptive")
     }
     val engine by PlaybackEngine.state.collectAsState()
+    val library by Library.state.collectAsState()
     val tracks = engine.queue
-    val currentTrack = engine.currentIndex.coerceIn(0, tracks.lastIndex)
+    val currentTrack = engine.currentIndex
+    val track = engine.currentTrack
     val playing = engine.isPlaying
     val elapsedSeconds = engine.positionMs / 1000f
     val durationSeconds = (engine.durationMs / 1000f)
-        .takeIf { it > 0f } ?: tracks[currentTrack].durationSeconds.toFloat()
+        .takeIf { it > 0f } ?: (track?.durationSeconds ?: 0).toFloat()
     var nowPlayingOpen by remember { mutableStateOf(false) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
+    var detailStack by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var npPanel by remember { mutableStateOf("lyrics") }
     var lyrics by remember { mutableStateOf<List<String>?>(null) }
     var artworkAccent by remember { mutableStateOf<Color?>(null) }
-    val hearts = remember {
-        mutableStateListOf(
-            *FakeData.tracks.mapIndexed { index, track ->
-                prefs.getString("heart-$index", null)
-                    ?.let { runCatching { HeartState.valueOf(it) }.getOrNull() }
-                    ?: track.heart
-            }.toTypedArray(),
-        )
-    }
+    val hearts = tracks.map { library.hearts[it.videoId] ?: HeartState.Neutral }
     val targetAccent = PlayerLogic.accentFor(
         accentMode,
-        artworkAccent ?: tracks[currentTrack].accent,
+        artworkAccent ?: track?.accent ?: PlayerLogic.SignatureMagenta,
     )
     val accent by animateColorAsState(
         targetValue = targetAccent,
@@ -135,19 +130,19 @@ fun ZentaApp() {
         }
     }
 
-    LaunchedEffect(Unit) { PlaybackEngine.ensureSeedsResolved() }
 
     // Adaptive accent follows the real artwork; signature locks it.
-    val thumbnailUrl = tracks[currentTrack].thumbnailUrl
+    val thumbnailUrl = track?.thumbnailUrl
     LaunchedEffect(thumbnailUrl) {
         artworkAccent = thumbnailUrl?.let { extractAccent(it) }
     }
     // Real plain lyrics for the current song, when they exist.
-    val currentVideoId = tracks[currentTrack].videoId
+    val currentVideoId = track?.videoId
     LaunchedEffect(currentVideoId) {
         lyrics = null
-        if (currentVideoId != null) {
-            lyrics = PlaybackEngine.lyricsFor(tracks[currentTrack])
+        val current = track
+        if (currentVideoId != null && current != null) {
+            lyrics = PlaybackEngine.lyricsFor(current)
         }
     }
 
@@ -155,27 +150,40 @@ fun ZentaApp() {
         accentMode = mode
         prefs.edit().putString("accent-mode", mode).apply()
     }
-    fun cycleHeart(index: Int) {
-        hearts[index] = hearts[index].next()
+    fun cycleHeart() {
         // Hearts are local only in this build; account writeback is a
-        // later phase.
-        prefs.edit().putString("heart-$index", hearts[index].name).apply()
+        // later phase. Loving a song also keeps it in collection.
+        track?.let { Library.cycleHeart(it.toCatalogItem()) }
     }
     fun jumpToTrack(index: Int) {
+        if (tracks.isEmpty()) return
         PlaybackEngine.playQueue(PlayerLogic.wrap(index, tracks.size))
     }
-    fun selectTrack(index: Int) {
-        // As in the mockup, tapping any tile or row selects its track
-        // and opens the now-playing layer. Now it also plays for real.
-        jumpToTrack(index)
+    fun playSongs(songs: List<CatalogItem>, index: Int) {
+        PlaybackEngine.playSongs(songs, index)
         nowPlayingOpen = true
+    }
+    fun openItem(item: CatalogItem, queueContext: List<CatalogItem>) {
+        when (item.kind) {
+            ItemKind.Song -> {
+                val songs = queueContext
+                    .filter { it.kind == ItemKind.Song }
+                    .ifEmpty { listOf(item) }
+                val index = songs.indexOfFirst { it.id == item.id }
+                    .coerceAtLeast(0)
+                playSongs(songs, index)
+            }
+            ItemKind.Browse -> Unit
+            else -> detailStack = detailStack + item
+        }
     }
     fun togglePlay() {
         val active = controller
         when {
             engine.error != null -> PlaybackEngine.retryCurrent()
-            active == null || active.mediaItemCount == 0 ->
-                PlaybackEngine.playQueue(currentTrack)
+            active == null || active.mediaItemCount == 0 -> {
+                if (tracks.isNotEmpty()) PlaybackEngine.playQueue(currentTrack)
+            }
             active.isPlaying -> active.pause()
             else -> active.play()
         }
@@ -215,6 +223,9 @@ fun ZentaApp() {
     }
     BackHandler(enabled = nowPlayingOpen) { nowPlayingOpen = false }
     BackHandler(enabled = diagnosticsOpen) { diagnosticsOpen = false }
+    BackHandler(enabled = detailStack.isNotEmpty() && !nowPlayingOpen) {
+        detailStack = detailStack.dropLast(1)
+    }
 
     Box(
         Modifier
@@ -257,15 +268,42 @@ fun ZentaApp() {
                     )
                     when (page) {
                         0 -> QuickplayPivot(
-                            accent, tracks, currentTrack, playing, hearts,
-                            onSelectTrack = { selectTrack(it) },
+                            accent = accent,
+                            track = track,
+                            playing = playing,
+                            library = library,
+                            onOpenItem = { item, context -> openItem(item, context) },
                             onOpenNowPlaying = { nowPlayingOpen = true },
+                            onTogglePin = { Library.togglePin(it) },
+                            onToggleCollected = { Library.toggleCollected(it) },
                         )
-                        1 -> CollectionPivot(accent, tracks, hearts) { selectTrack(it) }
-                        2 -> DiscoverPivot(accent, tracks) { selectTrack(it) }
-                        3 -> ChannelsPivot(accent, tracks) { selectTrack(it) }
+                        1 -> DiscoverPivot(
+                            accent = accent,
+                            library = library,
+                            onOpenItem = { item, context -> openItem(item, context) },
+                            onTogglePin = { Library.togglePin(it) },
+                            onToggleCollected = { Library.toggleCollected(it) },
+                        )
+                        2 -> CollectionPivot(
+                            accent = accent,
+                            library = library,
+                            onOpenItem = { item, context -> openItem(item, context) },
+                            onTogglePin = { Library.togglePin(it) },
+                            onToggleCollected = { Library.toggleCollected(it) },
+                        )
+                        3 -> ChannelsPivot(
+                            accent = accent,
+                            library = library,
+                            onOpenItem = { item, context -> openItem(item, context) },
+                            onTogglePin = { Library.togglePin(it) },
+                            onToggleCollected = { Library.toggleCollected(it) },
+                        )
                         else -> PeoplePivot(
-                            accent, accentMode, tracks, currentTrack,
+                            accent = accent,
+                            accentMode = accentMode,
+                            track = track,
+                            playing = playing,
+                            library = library,
                             onAccentMode = { setAccentMode(it) },
                             onOpenDiagnostics = { diagnosticsOpen = true },
                         )
@@ -321,14 +359,14 @@ fun ZentaApp() {
             )
         }
 
-        Column(
+        if (track != null) Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MiniPlayer(
-                track = tracks[currentTrack],
+                track = track,
                 accent = accent,
                 playing = playing,
                 buffering = engine.buffering || engine.resolving,
@@ -340,7 +378,7 @@ fun ZentaApp() {
         }
 
         AnimatedVisibility(
-            visible = nowPlayingOpen,
+            visible = nowPlayingOpen && track != null,
             enter = slideInVertically(
                 animationSpec = tween(durationMillis = 520),
                 initialOffsetY = { it },
@@ -350,8 +388,8 @@ fun ZentaApp() {
                 targetOffsetY = { it },
             ) + fadeOut(animationSpec = tween(durationMillis = 420)),
         ) {
-            NowPlayingLayer(
-                track = tracks[currentTrack],
+            if (track != null) NowPlayingLayer(
+                track = track,
                 tracks = tracks,
                 accent = accent,
                 playing = playing,
@@ -360,7 +398,7 @@ fun ZentaApp() {
                 durationSeconds = durationSeconds,
                 shuffle = engine.shuffle,
                 repeatMode = engine.repeatMode,
-                heart = hearts[currentTrack],
+                heart = library.hearts[track.videoId] ?: HeartState.Neutral,
                 hearts = hearts,
                 currentTrack = currentTrack,
                 panel = npPanel,
@@ -372,11 +410,25 @@ fun ZentaApp() {
                 onPrevious = { previousTrack() },
                 onShuffle = { toggleShuffle() },
                 onRepeat = { cycleRepeat() },
-                onHeart = { cycleHeart(currentTrack) },
+                onHeart = { cycleHeart() },
                 onPanel = { npPanel = it },
                 onSeek = { fraction -> seekToFraction(fraction) },
                 onJumpTrack = { jumpToTrack(it) },
                 onRetry = { PlaybackEngine.retryCurrent() },
+            )
+        }
+
+        val detailItem = detailStack.lastOrNull()
+        if (detailItem != null) {
+            DetailOverlay(
+                item = detailItem,
+                accent = accent,
+                library = library,
+                onClose = { detailStack = detailStack.dropLast(1) },
+                onOpenItem = { item, context -> openItem(item, context) },
+                onPlaySongs = { songs, index -> playSongs(songs, index) },
+                onTogglePin = { Library.togglePin(it) },
+                onToggleCollected = { Library.toggleCollected(it) },
             )
         }
 

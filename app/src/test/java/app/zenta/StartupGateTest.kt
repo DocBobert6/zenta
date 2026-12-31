@@ -28,8 +28,8 @@ class StartupGateTest {
 
     @Test
     fun mainActivityFirstFrameComposes() {
-        // No live YouTube calls in CI: seed resolution stays off and
-        // the first frame composes on the seed catalogue.
+        // No live YouTube calls in CI: browse stays off and the
+        // first frame composes on the honest empty quickplay.
         System.setProperty("zenta.disableNetwork", "true")
         val texts = composeFirstFrame()
         assertTrue("wordmark missing from first frame: $texts", texts.any { it == "zenta" })
@@ -38,8 +38,8 @@ class StartupGateTest {
             texts.any { it == "quickplay" },
         )
         assertTrue(
-            "mini-player track missing from first frame: $texts",
-            texts.any { it.contains("misanthropic") },
+            "empty-state missing from first frame: $texts",
+            texts.any { it.contains("your music starts in discover") },
         )
     }
 

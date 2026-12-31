@@ -1,14 +1,13 @@
 ## New features
-- Real anonymous playback: the seed tracks resolve to real songs at runtime — tap any track, tile or row and music plays
-- Background playback with media notification and lock-screen controls, queue next/previous, shuffle, repeat and seek
-- Real artwork everywhere, with the adaptive accent drawn from the artwork playing now; signature still locks magenta
-- Real plain lyrics in the now-playing lyrics panel when the song has them
-- Bounded playback recovery with a diagnostics screen under people → playback diagnostics
-- Next-track pre-cache into a bounded playback cache for instant transitions
+- Discover is real: anonymous search with suggestions as you type, grouped songs, artists, albums and playlists
+- New releases, charts and mood chips from real browse data; artist, album and playlist pages with full tracklists
+- Pin anything to quickplay, add anything to collection; hearts and play history are real and stored on the device
+- The seed tracks are gone — zenta ships no music that is not yours, with honest empty states until you add some
+- Panorama order is now quickplay, discover, collection, channels, people
 
 ## Improvements
-- Hearts and the accent choice persist across restarts
-- Mini-player and now playing show real position, duration and buffering state
+- Badges match the current accent and only claim what is true
+- People shows real plays, hearts, pins and top artists
 
 ## Bug fixes
 - Various bug fixes and stability improvements
