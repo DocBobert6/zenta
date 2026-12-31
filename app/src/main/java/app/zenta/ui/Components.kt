@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.zenta.ArtPattern
 import app.zenta.Track
+import coil3.request.crossfade
 
 // Generated flat-shape typographic artwork, as in the mockup: solid
 // colour, one pattern, oversized lowercase glyph bleeding off the edge.

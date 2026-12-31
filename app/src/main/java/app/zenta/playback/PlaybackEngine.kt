@@ -10,7 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheException
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -348,7 +348,7 @@ object PlaybackEngine {
                     } else {
                         FailureClass.Network
                     }
-                is CacheException -> return FailureClass.CorruptCache
+                is Cache.CacheException -> return FailureClass.CorruptCache
                 is StreamFailure -> return cause.failure
                 is IOException -> return FailureClass.Network
             }

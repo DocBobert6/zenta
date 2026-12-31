@@ -12,6 +12,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import java.io.IOException
 
@@ -24,6 +26,19 @@ import java.io.IOException
  */
 class ZentaMediaSourceFactory : MediaSource.Factory {
 
+    private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
+
+    override fun setDrmSessionManagerProvider(
+        drmSessionManagerProvider: DrmSessionManagerProvider,
+    ): MediaSource.Factory = this
+
+    override fun setLoadErrorHandlingPolicy(
+        loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
+    ): MediaSource.Factory {
+        this.loadErrorHandlingPolicy = loadErrorHandlingPolicy
+        return this
+    }
+
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val stream = PlaybackEngine.streamFor(mediaItem.mediaId)
         val mime = mediaItem.localConfiguration?.mimeType
@@ -31,12 +46,17 @@ class ZentaMediaSourceFactory : MediaSource.Factory {
             mime?.contains("mpegurl", ignoreCase = true) == true
         return if (isHls) {
             HlsMediaSource.Factory(resolvingFactory())
+                .apply {
+                    loadErrorHandlingPolicy?.let { setLoadErrorHandlingPolicy(it) }
+                }
                 .createMediaSource(mediaItem)
         } else {
             ProgressiveMediaSource.Factory(
                 dataSourceFactory(stream),
                 DefaultExtractorsFactory(),
-            ).createMediaSource(mediaItem)
+            ).apply {
+                loadErrorHandlingPolicy?.let { setLoadErrorHandlingPolicy(it) }
+            }.createMediaSource(mediaItem)
         }
     }
 
