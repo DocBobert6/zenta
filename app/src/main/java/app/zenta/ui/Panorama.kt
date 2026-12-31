@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -473,6 +474,7 @@ fun ZentaApp() {
 @Composable
 private fun ZentaTopBar(accent: Color) {
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val cutout = WindowInsets.displayCutout
     val statusBar = WindowInsets.statusBars
     val topPadding = with(density) {
@@ -482,10 +484,10 @@ private fun ZentaTopBar(accent: Color) {
         ).dp
     }
     val startPadding = with(density) {
-        maxOf(18, cutout.getLeft(density).toDp().value.toInt() + 6).dp
+        maxOf(18, cutout.getLeft(density, layoutDirection).toDp().value.toInt() + 6).dp
     }
     val endPadding = with(density) {
-        maxOf(18, cutout.getRight(density).toDp().value.toInt() + 6).dp
+        maxOf(18, cutout.getRight(density, layoutDirection).toDp().value.toInt() + 6).dp
     }
     Row(
         Modifier
