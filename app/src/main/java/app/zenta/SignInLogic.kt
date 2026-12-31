@@ -206,10 +206,10 @@ object SignInLogic {
     /**
      * Pivot header top padding in dp: the standing 64dp, pushed
      * down only when a tall cutout makes the top bar (top
-     * padding plus its 30dp row and bottom padding) reach past
-     * it, keeping 8dp between the top bar and the header. The
-     * header never sits under the wordmark, clock or battery.
+     * padding plus its 24dp row and 6dp bottom padding) reach
+     * past it. The header never sits under the wordmark, clock
+     * or battery, and on a typical cutout it stays at 64dp.
      */
     fun pivotHeaderTopPaddingDp(cutoutTopDp: Int, statusBarTopDp: Int): Int =
-        maxOf(64, topBarTopPaddingDp(cutoutTopDp, statusBarTopDp) + 38)
+        maxOf(64, topBarTopPaddingDp(cutoutTopDp, statusBarTopDp) + 32)
 }

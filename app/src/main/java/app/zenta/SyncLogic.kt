@@ -101,7 +101,8 @@ data class SyncFailure(
         SyncFailureClass.RateLimited -> "rate limited (http ${httpCode ?: 429})"
         SyncFailureClass.Transport -> "network error"
         SyncFailureClass.SessionChanged -> "session changed mid-sync"
-        SyncFailureClass.Parse -> "unreadable response"
+        SyncFailureClass.Parse ->
+            "unreadable response" + (detail?.let { " ($it)" } ?: "")
         SyncFailureClass.EmptyResponse -> "empty response (no library shelves)"
         SyncFailureClass.Unknown ->
             "unknown error" + (detail?.let { " ($it)" } ?: "")

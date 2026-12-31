@@ -190,6 +190,6 @@ class SignInLogicTest {
         // pushes the top bar past it.
         assertEquals(64, SignInLogic.pivotHeaderTopPaddingDp(28, 24))
         assertEquals(64, SignInLogic.pivotHeaderTopPaddingDp(0, 0))
-        assertEquals(82, SignInLogic.pivotHeaderTopPaddingDp(40, 24))
+        assertEquals(76, SignInLogic.pivotHeaderTopPaddingDp(40, 24))
     }
 }
