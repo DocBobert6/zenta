@@ -7,8 +7,8 @@ plugins {
 // Room exported schemas are committed under app/schemas; a schema
 // change is a new database version plus a migration, never a
 // regenerated schema.
-room3 {
-    schemaDirectory("$projectDir/schemas")
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 android {
