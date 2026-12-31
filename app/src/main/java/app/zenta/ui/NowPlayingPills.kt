@@ -38,38 +38,53 @@ import app.zenta.HeartState
 import app.zenta.PlayerLogic
 import app.zenta.Track
 
-// The four now-playing panels behind the pills. Each stays at mockup
-// fidelity on sample data; they deepen in the player-depth phase.
+// The four now-playing panels behind the pills. Queue and artist use
+// the real queue; lyrics are the song's real plain lyrics when
+// YouTube Music has them. MixView deepens in the player-depth phase.
 @Composable
 fun NpPanel(
     panel: String,
     track: Track,
+    tracks: List<Track>,
     accent: Color,
     hearts: List<HeartState>,
     currentTrack: Int,
     playing: Boolean,
+    lyrics: List<String>?,
+    progressFraction: Float,
     onJumpTrack: (Int) -> Unit,
 ) {
     when (panel) {
-        "queue" -> QueuePanel(accent, hearts, currentTrack, playing, onJumpTrack)
-        "mixview" -> MixViewPanel(track, accent, onJumpTrack)
-        "artist" -> ArtistPanel(track, hearts, currentTrack, onJumpTrack)
-        else -> LyricsPanel(track, accent)
+        "queue" -> QueuePanel(tracks, accent, hearts, currentTrack, playing, onJumpTrack)
+        "mixview" -> MixViewPanel(track, tracks, accent, onJumpTrack)
+        "artist" -> ArtistPanel(track, tracks, hearts, currentTrack, onJumpTrack)
+        else -> LyricsPanel(track, accent, lyrics, progressFraction)
     }
 }
 
 @Composable
-private fun LyricsPanel(track: Track, accent: Color) {
+private fun LyricsPanel(
+    track: Track,
+    accent: Color,
+    lyrics: List<String>?,
+    progressFraction: Float,
+) {
+    val lines = lyrics ?: track.lyrics
+    val litIndex = if (lyrics != null) {
+        (progressFraction * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+    } else {
+        track.litLyricIndex
+    }
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(top = 15.dp, bottom = 34.dp),
     ) {
-        track.lyrics.forEachIndexed { index, line ->
+        lines.forEachIndexed { index, line ->
             Text(
                 line,
-                color = if (index == track.litLyricIndex) accent else ZentaTokens.Faint,
+                color = if (index == litIndex) accent else ZentaTokens.Faint,
                 fontFamily = Selawik,
                 fontWeight = FontWeight.Light,
                 fontSize = 23.sp,
@@ -82,6 +97,7 @@ private fun LyricsPanel(track: Track, accent: Color) {
 
 @Composable
 private fun QueuePanel(
+    tracks: List<Track>,
     accent: Color,
     hearts: List<HeartState>,
     currentTrack: Int,
@@ -110,7 +126,7 @@ private fun QueuePanel(
                     .background(accent.copy(alpha = 0.14f)),
             ) {
                 TrackRow(
-                    FakeData.tracks[currentTrack],
+                    tracks[currentTrack],
                     if (playing) "● playing" else "❚❚ paused",
                     hearts[currentTrack] == HeartState.Love,
                 ) { onJumpTrack(currentTrack) }
@@ -125,8 +141,8 @@ private fun QueuePanel(
                 modifier = Modifier.padding(top = 22.dp, bottom = 6.dp),
             )
         }
-        items(PlayerLogic.queueOrder(currentTrack, FakeData.tracks.size)) { index ->
-            val queued = FakeData.tracks[index]
+        items(PlayerLogic.queueOrder(currentTrack, tracks.size)) { index ->
+            val queued = tracks[index]
             TrackRow(
                 queued,
                 FakeData.formatDuration(queued.durationSeconds),
@@ -137,7 +153,12 @@ private fun QueuePanel(
 }
 
 @Composable
-private fun MixViewPanel(track: Track, accent: Color, onJumpTrack: (Int) -> Unit) {
+private fun MixViewPanel(
+    track: Track,
+    tracks: List<Track>,
+    accent: Color,
+    onJumpTrack: (Int) -> Unit,
+) {
     val others = FakeData.relatedArtists.filter { it != track.artist }.take(5)
     val positions = listOf(
         0.50f to 0.14f,
@@ -190,7 +211,7 @@ private fun MixViewPanel(track: Track, accent: Color, onJumpTrack: (Int) -> Unit
             }
             others.forEachIndexed { index, artist ->
                 val pos = positions[index]
-                val target = FakeData.tracks.indexOfFirst { it.artist == artist }
+                val target = tracks.indexOfFirst { it.artist == artist }
                 Box(
                     Modifier
                         .offset(
@@ -239,12 +260,13 @@ private fun MixViewPanel(track: Track, accent: Color, onJumpTrack: (Int) -> Unit
 @Composable
 private fun ArtistPanel(
     track: Track,
+    tracks: List<Track>,
     hearts: List<HeartState>,
     currentTrack: Int,
     onJumpTrack: (Int) -> Unit,
 ) {
-    val more = FakeData.tracks.indices.filter {
-        FakeData.tracks[it].artist == track.artist && it != currentTrack
+    val more = tracks.indices.filter {
+        tracks[it].artist == track.artist && it != currentTrack
     }
     val related = listOf("mischief brew", "apes of the state", "days n daze", "the taxpayers")
         .filter { it != track.artist }
@@ -274,7 +296,7 @@ private fun ArtistPanel(
             )
             if (more.isEmpty()) {
                 Text(
-                    "no other sample tracks yet",
+                    "no other tracks in the queue yet",
                     color = ZentaTokens.Faint,
                     fontFamily = Selawik,
                     fontSize = 14.sp,
@@ -283,7 +305,7 @@ private fun ArtistPanel(
             }
         }
         items(more) { index ->
-            val other = FakeData.tracks[index]
+            val other = tracks[index]
             TrackRow(
                 other,
                 FakeData.formatDuration(other.durationSeconds),
@@ -301,7 +323,7 @@ private fun ArtistPanel(
                 modifier = Modifier.padding(top = 26.dp, bottom = 6.dp),
             )
             related.forEach { artist ->
-                val target = FakeData.tracks.indexOfFirst { it.artist == artist }
+                val target = tracks.indexOfFirst { it.artist == artist }
                 val genre = if (artist == "mischief brew") "anarcho-folk" else "folk punk"
                 PlainRow(artist, genre, "") { if (target >= 0) onJumpTrack(target) }
             }

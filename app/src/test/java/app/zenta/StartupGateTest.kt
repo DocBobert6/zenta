@@ -28,6 +28,9 @@ class StartupGateTest {
 
     @Test
     fun mainActivityFirstFrameComposes() {
+        // No live YouTube calls in CI: seed resolution stays off and
+        // the first frame composes on the seed catalogue.
+        System.setProperty("zenta.disableNetwork", "true")
         val texts = composeFirstFrame()
         assertTrue("wordmark missing from first frame: $texts", texts.any { it == "zenta" })
         assertTrue(

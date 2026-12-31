@@ -1,13 +1,14 @@
 ## New features
-- Now-playing layer over the panorama: full-bleed artwork, drifting artist type, rounded acrylic sheet
-- Circular transport on the sample queue: previous, play/pause, next and shuffle, with simulated progress and seek
-- Tri-state heart (love, broken, neutral) reflected in history and the collection hearts list
-- Lyrics, queue, mixview and artist pills on sample data
-- Accent adaptive/signature choice now persists across restarts
+- Real anonymous playback: the seed tracks resolve to real songs at runtime — tap any track, tile or row and music plays
+- Background playback with media notification and lock-screen controls, queue next/previous, shuffle, repeat and seek
+- Real artwork everywhere, with the adaptive accent drawn from the artwork playing now; signature still locks magenta
+- Real plain lyrics in the now-playing lyrics panel when the song has them
+- Bounded playback recovery with a diagnostics screen under people → playback diagnostics
+- Next-track pre-cache into a bounded playback cache for instant transitions
 
 ## Improvements
-- Mini-player play/pause toggles in place; tapping it (or the quickplay now-playing tile) opens now playing
-- Accent colour transitions smoothly between tracks
+- Hearts and the accent choice persist across restarts
+- Mini-player and now playing show real position, duration and buffering state
 
 ## Bug fixes
 - Various bug fixes and stability improvements

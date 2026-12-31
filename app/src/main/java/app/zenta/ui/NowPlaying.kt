@@ -60,30 +60,39 @@ import app.zenta.heartCaption
 import kotlin.math.roundToInt
 
 // Now-playing layer over the panorama, matching the approved mockup:
-// full-bleed generated artwork with oversized drifting artist type,
-// then a rounded acrylic sheet carrying song, lyric, progress,
-// circular transport and the lyrics/queue/mixview/artist pills.
-// Playback is simulated on sample data in this build.
+// full-bleed real artwork with oversized drifting artist type, then a
+// rounded acrylic sheet carrying song, lyric, progress, circular
+// transport and the lyrics/queue/mixview/artist pills. Position,
+// duration and state are the real player's. Repeat lives at the end
+// of the pill row so the mockup transport row stays untouched.
 @Composable
 fun NowPlayingLayer(
     track: Track,
+    tracks: List<Track>,
     accent: Color,
     playing: Boolean,
+    buffering: Boolean,
     elapsedSeconds: Float,
+    durationSeconds: Float,
     shuffle: Boolean,
+    repeatMode: Int,
     heart: HeartState,
     hearts: List<HeartState>,
     currentTrack: Int,
     panel: String,
+    lyrics: List<String>?,
+    error: String?,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
     onHeart: () -> Unit,
     onPanel: (String) -> Unit,
     onSeek: (Float) -> Unit,
     onJumpTrack: (Int) -> Unit,
+    onRetry: () -> Unit,
 ) {
     Box(
         Modifier
@@ -100,22 +109,30 @@ fun NowPlayingLayer(
         )
         NpSheet(
             track = track,
+            tracks = tracks,
             accent = accent,
             playing = playing,
+            buffering = buffering,
             elapsedSeconds = elapsedSeconds,
+            durationSeconds = durationSeconds,
             shuffle = shuffle,
+            repeatMode = repeatMode,
             heart = heart,
             hearts = hearts,
             currentTrack = currentTrack,
             panel = panel,
+            lyrics = lyrics,
+            error = error,
             onTogglePlay = onTogglePlay,
             onNext = onNext,
             onPrevious = onPrevious,
             onShuffle = onShuffle,
+            onRepeat = onRepeat,
             onHeart = onHeart,
             onPanel = onPanel,
             onSeek = onSeek,
             onJumpTrack = onJumpTrack,
+            onRetry = onRetry,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -144,10 +161,8 @@ private fun NpArtHeader(track: Track, onClose: () -> Unit, modifier: Modifier) {
             )
         },
     ) {
-        Artwork(
-            art = track.art,
-            pattern = track.pattern,
-            glyph = track.glyph,
+        TrackArtwork(
+            track = track,
             modifier = Modifier.fillMaxSize(),
             radius = 0.dp,
             glyphSize = 340,
@@ -223,24 +238,39 @@ private fun DriftingArtist(artist: String, widthDp: Float) {
 @Composable
 private fun NpSheet(
     track: Track,
+    tracks: List<Track>,
     accent: Color,
     playing: Boolean,
+    buffering: Boolean,
     elapsedSeconds: Float,
+    durationSeconds: Float,
     shuffle: Boolean,
+    repeatMode: Int,
     heart: HeartState,
     hearts: List<HeartState>,
     currentTrack: Int,
     panel: String,
+    lyrics: List<String>?,
+    error: String?,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
     onHeart: () -> Unit,
     onPanel: (String) -> Unit,
     onSeek: (Float) -> Unit,
     onJumpTrack: (Int) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier,
 ) {
+    val progressFraction =
+        (elapsedSeconds / durationSeconds.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val litLyric = lyrics?.let { lines ->
+        lines.getOrElse(
+            (progressFraction * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0)),
+        ) { track.litLyric }
+    } ?: track.litLyric
     val sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
     Column(
         modifier
@@ -275,7 +305,7 @@ private fun NpSheet(
             fontSize = 14.sp,
         )
         Text(
-            track.litLyric,
+            if (buffering) "buffering…" else litLyric,
             color = accent,
             fontFamily = Selawik,
             fontWeight = FontWeight.Light,
@@ -283,7 +313,7 @@ private fun NpSheet(
             lineHeight = 27.sp,
             modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
         )
-        NpProgress(track, accent, elapsedSeconds, onSeek)
+        NpProgress(track, accent, elapsedSeconds, durationSeconds, onSeek)
         TransportRow(
             accent = accent,
             playing = playing,
@@ -305,9 +335,45 @@ private fun NpSheet(
                 .padding(top = 1.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        NpPillRow(panel, accent, onPanel)
+        if (error != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    error,
+                    color = ZentaTokens.Dim,
+                    fontFamily = Selawik,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable { onRetry() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Retry playback" },
+                ) {
+                    Text(
+                        "retry",
+                        color = Color.Black,
+                        fontFamily = Selawik,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        }
+        NpPillRow(panel, accent, repeatMode, onPanel, onRepeat)
         Box(Modifier.weight(1f)) {
-            NpPanel(panel, track, accent, hearts, currentTrack, playing, onJumpTrack)
+            NpPanel(
+                panel, track, tracks, accent, hearts, currentTrack, playing,
+                lyrics, progressFraction, onJumpTrack,
+            )
         }
     }
 }
@@ -317,15 +383,16 @@ private fun NpProgress(
     track: Track,
     accent: Color,
     elapsedSeconds: Float,
+    durationSeconds: Float,
     onSeek: (Float) -> Unit,
 ) {
-    val fraction = (elapsedSeconds / track.durationSeconds.toFloat()).coerceIn(0f, 1f)
+    val fraction = (elapsedSeconds / durationSeconds.coerceAtLeast(1f)).coerceIn(0f, 1f)
     Column(Modifier.padding(top = 13.dp)) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .height(28.dp)
-                .pointerInput(track.durationSeconds) {
+                .pointerInput(durationSeconds) {
                     detectTapGestures { offset ->
                         onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
                     }
@@ -365,7 +432,7 @@ private fun NpProgress(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                FakeData.formatDuration(track.durationSeconds),
+                FakeData.formatDuration(durationSeconds.toInt()),
                 color = ZentaTokens.Dim,
                 fontFamily = Selawik,
                 fontSize = 12.5.sp,
@@ -558,7 +625,13 @@ private fun HeartIcon(state: HeartState) {
 }
 
 @Composable
-private fun NpPillRow(panel: String, accent: Color, onPanel: (String) -> Unit) {
+private fun NpPillRow(
+    panel: String,
+    accent: Color,
+    repeatMode: Int,
+    onPanel: (String) -> Unit,
+    onRepeat: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -582,6 +655,35 @@ private fun NpPillRow(panel: String, accent: Color, onPanel: (String) -> Unit) {
                     fontSize = 18.sp,
                 )
             }
+        }
+        Spacer(Modifier.weight(1f))
+        // Repeat sits at the end of the pill row; the circular
+        // transport above keeps its approved five-button layout.
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (repeatMode != 0) accent.copy(alpha = 0.18f)
+                    else Color.Transparent,
+                )
+                .clickable { onRepeat() }
+                .semantics {
+                    // Player constants: OFF 0, ONE 1, ALL 2.
+                    contentDescription = when (repeatMode) {
+                        2 -> "Repeat all. Tap for repeat one."
+                        1 -> "Repeat one. Tap to turn repeat off."
+                        else -> "Repeat off. Tap for repeat all."
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (repeatMode == 1) "↻¹" else "↻",
+                color = if (repeatMode != 0) accent else ZentaTokens.Faint,
+                fontFamily = Selawik,
+                fontSize = 20.sp,
+            )
         }
     }
     Spacer(Modifier.height(2.dp))

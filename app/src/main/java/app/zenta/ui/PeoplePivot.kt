@@ -33,10 +33,12 @@ import app.zenta.FakeData
 fun PeoplePivot(
     accent: Color,
     accentMode: String,
+    tracks: List<app.zenta.Track>,
     currentTrack: Int,
     onAccentMode: (String) -> Unit,
+    onOpenDiagnostics: () -> Unit,
 ) {
-    val track = FakeData.tracks[currentTrack]
+    val track = tracks[currentTrack]
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SectionLabel("music card")
@@ -72,6 +74,8 @@ fun PeoplePivot(
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
+            SectionLabel("playback")
+            DiagnosticsEntryRow(accent, onOpenDiagnostics)
             Spacer(Modifier.height(150.dp))
         }
     }

@@ -2,8 +2,12 @@ package app.zenta
 
 import androidx.compose.ui.graphics.Color
 
-// Fake catalogue for the Phase 0 shell. Same sample content as the
-// approved mockup; real library data arrives with the playback phase.
+// Seed catalogue. The six tracks below are the starter queue: each is
+// resolved to a real YouTube Music song anonymously at runtime (search
+// by artist and title), so tapping one plays real music with real
+// artwork. The generated art, lyrics and bios are sample dressing for
+// shelves that become real in later builds; resolved tracks replace
+// title, artist, album, duration and artwork with the real values.
 enum class ArtPattern { Stripes, Ring, Dots, Check, Bars, Split }
 
 data class Track(
@@ -20,7 +24,10 @@ data class Track(
     val lyrics: List<String>,
     val litLyricIndex: Int,
     val bio: String,
+    val videoId: String? = null,
+    val thumbnailUrl: String? = null,
 ) {
+    val isReal: Boolean get() = videoId != null
     val loved: Boolean get() = heart == HeartState.Love
     val litLyric: String get() = lyrics.getOrElse(litLyricIndex) { lyrics.firstOrNull() ?: "" }
 }

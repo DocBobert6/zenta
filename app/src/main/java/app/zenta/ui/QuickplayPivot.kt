@@ -34,13 +34,14 @@ import app.zenta.HeartState
 @Composable
 fun QuickplayPivot(
     accent: Color,
+    tracks: List<app.zenta.Track>,
     currentTrack: Int,
     playing: Boolean,
     hearts: List<HeartState>,
     onSelectTrack: (Int) -> Unit,
     onOpenNowPlaying: () -> Unit,
 ) {
-    val track = FakeData.tracks[currentTrack]
+    val track = tracks[currentTrack]
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SectionLabel("now playing")
@@ -51,7 +52,7 @@ fun QuickplayPivot(
                     .clip(RoundedCornerShape(ZentaTokens.TileRadius))
                     .clickable { onOpenNowPlaying() },
             ) {
-                Artwork(track.art, track.pattern, track.glyph, Modifier.fillMaxSize(), glyphSize = 150)
+                TrackArtwork(track, Modifier.fillMaxSize(), radius = 0.dp, glyphSize = 150)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -98,26 +99,26 @@ fun QuickplayPivot(
                 listOf(
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[0].art, FakeData.tracks[0].pattern, "d",
-                            "days n daze", "new single friday", "● live", false, accent, mod,
+                            tracks[0].art, tracks[0].pattern, "d",
+                            "days n daze", "new single friday", "● live", false, accent, mod, thumbnailUrl = tracks[0].thumbnailUrl,
                         ) { onSelectTrack(0) }
                     },
                     { mod ->
                         SquareTile(
                             ZentaTokens.Magenta, ArtPattern.Ring, "dj",
-                            "smart dj", "folk-punk seed · refreshed today", "● live", false, accent, mod,
+                            "smart dj", "folk-punk seed · refreshed today", "● live", false, accent, mod, thumbnailUrl = tracks[2].thumbnailUrl,
                         ) { onSelectTrack(2) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[3].art, FakeData.tracks[3].pattern, "a",
-                            "apes of the state", "pinned artist", "", false, accent, mod,
+                            tracks[3].art, tracks[3].pattern, "a",
+                            "apes of the state", "pinned artist", "", false, accent, mod, thumbnailUrl = tracks[3].thumbnailUrl,
                         ) { onSelectTrack(3) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[1].art, FakeData.tracks[1].pattern, "t",
-                            "the taxpayers", "new release", "● new", false, accent, mod,
+                            tracks[1].art, tracks[1].pattern, "t",
+                            "the taxpayers", "new release", "● new", false, accent, mod, thumbnailUrl = tracks[1].thumbnailUrl,
                         ) { onSelectTrack(1) }
                     },
                 ),
@@ -126,7 +127,7 @@ fun QuickplayPivot(
         }
         items(listOf(1 to "2h", 3 to "5h", 2 to "yesterday")) { entry ->
             TrackRow(
-                FakeData.tracks[entry.first],
+                tracks[entry.first],
                 entry.second,
                 hearts[entry.first] == HeartState.Love,
             ) {
@@ -135,7 +136,7 @@ fun QuickplayPivot(
         }
         item { SectionLabel("new for you") }
         items(listOf(4, 5)) { index ->
-            TrackRow(FakeData.tracks[index], "● new", false) { onSelectTrack(index) }
+            TrackRow(tracks[index], "● new", false) { onSelectTrack(index) }
         }
         item { Spacer(Modifier.height(150.dp)) }
     }

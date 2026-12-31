@@ -36,14 +36,16 @@ import app.zenta.Track
 import kotlin.math.sin
 
 // Floating rounded acrylic mini-player. Tapping it opens the
-// now-playing layer; the circular button toggles simulated playback
+// now-playing layer; the circular button toggles real playback
 // without opening it, as in the mockup.
 @Composable
 fun MiniPlayer(
     track: Track,
     accent: Color,
     playing: Boolean,
+    buffering: Boolean,
     elapsedSeconds: Float,
+    durationSeconds: Float,
     onTap: () -> Unit,
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
@@ -58,11 +60,9 @@ fun MiniPlayer(
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(
-                track.art,
-                track.pattern,
-                track.glyph,
-                Modifier.size(48.dp),
+            TrackArtwork(
+                track = track,
+                modifier = Modifier.size(48.dp),
                 radius = ZentaTokens.ThumbRadius,
                 glyphSize = 40,
             )
@@ -78,7 +78,7 @@ fun MiniPlayer(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    track.artist,
+                    if (buffering) "buffering…" else track.artist,
                     color = accent,
                     fontFamily = Selawik,
                     fontSize = 13.5.sp,
@@ -109,7 +109,10 @@ fun MiniPlayer(
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth((elapsedSeconds / track.durationSeconds.toFloat()).coerceIn(0f, 1f))
+                    .fillMaxWidth(
+                        (elapsedSeconds / durationSeconds.coerceAtLeast(1f))
+                            .coerceIn(0f, 1f),
+                    )
                     .height(4.dp)
                     .clip(CircleShape)
                     .background(accent),

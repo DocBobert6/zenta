@@ -153,10 +153,8 @@ fun TrackRow(
             .padding(vertical = 12.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(
-            art = track.art,
-            pattern = track.pattern,
-            glyph = track.glyph,
+        TrackArtwork(
+            track = track,
             modifier = Modifier.size(48.dp),
             radius = ZentaTokens.ThumbRadius,
             glyphSize = 40,
@@ -259,6 +257,7 @@ fun SquareTile(
     markerAccent: Boolean,
     accent: Color,
     modifier: Modifier = Modifier,
+    thumbnailUrl: String? = null,
     onClick: () -> Unit,
 ) {
     Box(
@@ -268,6 +267,18 @@ fun SquareTile(
             .clickable { onClick() },
     ) {
         Artwork(art, pattern, glyph, Modifier.fillMaxSize(), glyphSize = 88)
+        if (thumbnailUrl != null) {
+            coil3.compose.AsyncImage(
+                model = coil3.request.ImageRequest.Builder(
+                    androidx.compose.ui.platform.LocalContext.current,
+                ).data(thumbnailUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()

@@ -43,6 +43,7 @@ private val SubPivots = listOf("artists", "albums", "songs", "playlists", "genre
 @Composable
 fun CollectionPivot(
     accent: Color,
+    tracks: List<app.zenta.Track>,
     hearts: List<HeartState>,
     onSelectTrack: (Int) -> Unit,
 ) {
@@ -128,21 +129,22 @@ fun CollectionPivot(
                     }
                     item { SectionLabel("hearts") }
                     items(
-                        FakeData.tracks.indices.filter { hearts[it] == HeartState.Love },
+                        tracks.indices.filter { hearts[it] == HeartState.Love },
                     ) { index ->
-                        TrackRow(FakeData.tracks[index], "", true) { onSelectTrack(index) }
+                        TrackRow(tracks[index], "", true) { onSelectTrack(index) }
                     }
                 }
                 "albums" -> {
                     item {
                         Spacer(Modifier.height(14.dp))
                         TileGrid(
-                            FakeData.tracks.mapIndexed { index, track ->
+                            tracks.mapIndexed { index, track ->
                                 { mod: Modifier ->
                                     SquareTile(
                                         track.art, track.pattern, track.glyph,
                                         track.artist, "${track.album} · ${track.year}",
                                         "", false, accent, mod,
+                                        thumbnailUrl = track.thumbnailUrl,
                                     ) { onSelectTrack(index) }
                                 }
                             },
@@ -151,8 +153,8 @@ fun CollectionPivot(
                 }
                 "songs" -> {
                     item { SectionLabel("all songs") }
-                    items(FakeData.tracks.indices.toList()) { index ->
-                        val track = FakeData.tracks[index]
+                    items(tracks.indices.toList()) { index ->
+                        val track = tracks[index]
                         TrackRow(
                             track,
                             FakeData.formatDuration(track.durationSeconds),
@@ -176,7 +178,7 @@ fun CollectionPivot(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { onSelectTrack(index % FakeData.tracks.size) }
+                                .clickable { onSelectTrack(index % tracks.size) }
                                 .padding(vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

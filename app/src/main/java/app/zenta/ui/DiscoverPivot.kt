@@ -36,6 +36,7 @@ import app.zenta.FakeData
 @Composable
 fun DiscoverPivot(
     accent: Color,
+    tracks: List<app.zenta.Track>,
     onSelectTrack: (Int) -> Unit,
 ) {
     var selectedMood by remember { mutableStateOf(0) }
@@ -85,26 +86,26 @@ fun DiscoverPivot(
                 listOf(
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[4].art, FakeData.tracks[4].pattern, "d",
-                            "days n daze", "crustfall — remaster", "● new", false, accent, mod,
+                            tracks[4].art, tracks[4].pattern, "d",
+                            "days n daze", "crustfall — remaster", "● new", false, accent, mod, thumbnailUrl = tracks[4].thumbnailUrl,
                         ) { onSelectTrack(4) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[3].art, FakeData.tracks[3].pattern, "a",
-                            "apes of the state", "live at the depot", "● new", false, accent, mod,
+                            tracks[3].art, tracks[3].pattern, "a",
+                            "apes of the state", "live at the depot", "● new", false, accent, mod, thumbnailUrl = tracks[3].thumbnailUrl,
                         ) { onSelectTrack(3) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[2].art, FakeData.tracks[2].pattern, "m",
-                            "mischief brew", "reissue", "", false, accent, mod,
+                            tracks[2].art, tracks[2].pattern, "m",
+                            "mischief brew", "reissue", "", false, accent, mod, thumbnailUrl = tracks[2].thumbnailUrl,
                         ) { onSelectTrack(2) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[5].art, FakeData.tracks[5].pattern, "t",
-                            "the taxpayers", "deluxe edition", "", false, accent, mod,
+                            tracks[5].art, tracks[5].pattern, "t",
+                            "the taxpayers", "deluxe edition", "", false, accent, mod, thumbnailUrl = tracks[5].thumbnailUrl,
                         ) { onSelectTrack(5) }
                     },
                 ),
@@ -112,7 +113,7 @@ fun DiscoverPivot(
             SectionLabel("charts")
         }
         items(listOf(0, 1, 3, 2, 4).withIndex().toList()) { entry ->
-            val track = FakeData.tracks[entry.value]
+            val track = tracks[entry.value]
             Row(
                 Modifier
                     .fillMaxWidth()

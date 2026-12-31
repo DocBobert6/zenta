@@ -27,6 +27,7 @@ import app.zenta.FakeData
 @Composable
 fun ChannelsPivot(
     accent: Color,
+    tracks: List<app.zenta.Track>,
     onSelectTrack: (Int) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -83,26 +84,26 @@ fun ChannelsPivot(
                 listOf(
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[1].art, ArtPattern.Bars, "01",
-                            "daily mix 01", "your folk-punk core", "daily", true, accent, mod,
+                            tracks[1].art, ArtPattern.Bars, "01",
+                            "daily mix 01", "your folk-punk core", "daily", true, accent, mod, thumbnailUrl = tracks[1].thumbnailUrl,
                         ) { onSelectTrack(1) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[0].art, ArtPattern.Stripes, "fp",
-                            "folk punk radio", "always on", "● live", false, accent, mod,
+                            tracks[0].art, ArtPattern.Stripes, "fp",
+                            "folk punk radio", "always on", "● live", false, accent, mod, thumbnailUrl = tracks[0].thumbnailUrl,
                         ) { onSelectTrack(0) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[4].art, ArtPattern.Dots, "tg",
-                            "thrashgrass station", "banjos at full speed", "", false, accent, mod,
+                            tracks[4].art, ArtPattern.Dots, "tg",
+                            "thrashgrass station", "banjos at full speed", "", false, accent, mod, thumbnailUrl = tracks[4].thumbnailUrl,
                         ) { onSelectTrack(4) }
                     },
                     { mod ->
                         SquareTile(
-                            FakeData.tracks[5].art, ArtPattern.Split, "ln",
-                            "late night acoustic", "one guitar, low light", "", false, accent, mod,
+                            tracks[5].art, ArtPattern.Split, "ln",
+                            "late night acoustic", "one guitar, low light", "", false, accent, mod, thumbnailUrl = tracks[5].thumbnailUrl,
                         ) { onSelectTrack(5) }
                     },
                 ),
